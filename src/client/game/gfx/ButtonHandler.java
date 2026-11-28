@@ -87,7 +87,10 @@ public class ButtonHandler {
                 ((Login)Main.gameClient.state).returnToMain();
                 break;
             case LOGOUT: //log out of game and return to main screen
-                
+                // tell the server, then connect again so the login screen has a fresh connection
+                Main.serverClient.reconnect = true;
+                Main.serverClient.outputHandler.sendMessage(Packet.DISCONNECT, ""+Main.serverClient.getID());
+                ((client.game.state.Game)Main.gameClient.state).logout();
                 break;
         }
     }

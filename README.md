@@ -1,0 +1,72 @@
+# client
+
+The client half of the first multiplayer game I tried to write, in January 2019: a Java Swing window with a
+hand-rolled render loop, buttons, text input and a NIO socket to
+[kanetempleton/TCPServer](https://github.com/kanetempleton/TCPServer).
+
+**Try it in a browser:** https://kanetempleton.com/JBend/demo/game2018/
+
+It has a login screen and, behind it, a screen that says "render gameplay here". That is where the project
+stopped. The interesting part is the networking, which the browser version puts on show: next to the game window
+it lists every packet sent and received.
+
+## Two clients, one protocol
+
+| | Where | Talks to the server over |
+|---|---|---|
+| The original | `src/client/`, Java Swing, 800x600 | a TCP socket |
+| The browser port | `web/`, JavaScript canvas | a WebSocket, relayed to the same TCP server by a bridge |
+
+`web/game.js` is a port of the Java client, screen for screen: the same states as `Login.java` and `Game.java`,
+the same button images at the positions `ButtonHandler.java` puts them, the same red serif text. It speaks the
+server's packet format unchanged, including reassembling packets that arrive split, because the bridge passes the
+TCP stream through as it comes. The bridge is part of [JBend](https://github.com/kanetempleton/JBend), the backend
+I wrote later.
+
+The packet format is described in the [server's README](https://github.com/kanetempleton/TCPServer#the-protocol).
+
+## Run the desktop client
+
+Needs a JDK (11+) and a running server.
+
+```sh
+./build.sh
+./run.sh                      # connects to 127.0.0.1:10000
+./run.sh example.com 10000    # or to a server somewhere else
+```
+
+Click LOGIN, type a username, press Enter, type a password, click Enter. A username nobody has used becomes a new
+account.
+
+## Run the browser client
+
+The page needs a WebSocket bridge in front of the TCP server. The JBend demo sets that up; see
+[JBend/demo](https://github.com/kanetempleton/JBend/tree/main/demo). With the demo running locally it is at
+http://localhost:8090/game2018/.
+
+## Layout
+
+```
+src/client/
+  Main.java                starts the GUI thread and the network thread
+  NIOClient.java           the connection: connect, read packets, reconnect after logout
+  Packet.java              the packet format
+  PacketHandler.java       what each packet from the server does
+  OutputHandler.java       sending
+  game/GameClient.java     the window and render loop
+  game/state/              Login and Game: the two screens
+  game/gfx/                Assets, Button, ButtonHandler
+  game/input/              KeyManager, MouseManager
+res/assets/buttons/        the four button images
+web/                       the browser port: index.html, game.js, buttons/
+```
+
+## What changed in 2026
+
+- **Reads.** The client decoded its whole 256-byte buffer on every read, so bytes left over from an earlier,
+  longer read could be handled again as if they were new packets. It now decodes only what arrived and keeps
+  half-received packets until the rest comes.
+- **Log Out** did nothing. It now tells the server, returns to the login screen and reconnects.
+- **CPU.** The render loop, the key polling thread and the network loop each ran flat out. They now pace themselves.
+- **Server address** is a command-line argument instead of a constant.
+- **The browser port** in `web/`.

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Game Test (2018 Java multiplayer client, browser port)</title>
+    <style>
+        html, body { margin: 0; background: #1b1b1b; color: #d6d6d6; font-family: Verdana, Geneva, sans-serif; font-size: 13px; }
+        #wrap { max-width: 1180px; margin: 0 auto; padding: 8px; display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+        #window { flex: 0 1 802px; min-width: 0; border: 1px solid #555; background: #000; }
+        #titlebar { background: linear-gradient(#e8e8e8, #cfcfcf); color: #222; font: 13px "Lucida Grande", "Segoe UI", sans-serif; text-align: center; padding: 4px 0; }
+        canvas { display: block; width: 100%; height: auto; background: #000; outline: none; }
+        #wire { flex: 1 1 300px; min-width: 260px; }
+        #wire h2 { font-size: 13px; font-weight: bold; margin: 0 0 4px; color: #fff; }
+        #wire p { margin: 0 0 6px; color: #9a9a9a; line-height: 1.45; }
+        #log { height: 470px; overflow-y: auto; background: #0c0c0c; border: 1px solid #333; padding: 6px; font: 12px Menlo, Consolas, "Liberation Mono", monospace; line-height: 1.5; white-space: pre-wrap; word-break: break-all; }
+        #log .out { color: #7fd1ff; }
+        #log .in { color: #b5e48c; }
+        #log .sys { color: #8a8a8a; }
+        #mobile { display: none; width: 100%; }
+        #mobile input { width: 100%; box-sizing: border-box; padding: 8px; font-size: 16px; background: #111; color: #eee; border: 1px solid #444; }
+        @media (pointer: coarse) { #mobile { display: block; } }
+        a { color: #7fd1ff; }
+    </style>
+</head>
+<body>
+<div id="wrap">
+    <div id="window">
+        <div id="titlebar">Game Test</div>
+        <canvas id="canvas" width="800" height="600" tabindex="0" aria-label="Game client"></canvas>
+    </div>
+    <div id="wire">
+        <h2>On the wire</h2>
+        <p>Every packet between this page and the Java server, as text.
+            <span style="color:#7fd1ff">Blue</span> is sent, <span style="color:#b5e48c">green</span> is received.
+            Passwords are masked here; on the wire they are not.</p>
+        <div id="log" aria-live="off"></div>
+        <p style="margin-top:6px">Click LOGIN, type a username, press the Enter key, type a password, then click the Enter button.
+            A name nobody has used becomes a new account.</p>
+    </div>
+    <div id="mobile"><input id="mobileInput" autocapitalize="off" autocomplete="off" autocorrect="off" placeholder="Tap here to type on a phone" aria-label="Type here on a touch screen"></div>
+</div>
+<!-- JBend fills this in (set game2018-ws ...). Left as it is, game.js connects to ws://<this host>:8092/ -->
+<script>window.GAME2018 = { ws: "{{jbend:game2018-ws}}" };</script>
+<script src="game.js"></script>
+</body>
+</html>

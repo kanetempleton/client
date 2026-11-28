@@ -23,7 +23,12 @@ public class Main  {
     public static final boolean INIT_GRAPHICS = true;
     public static final boolean INIT_SERVER = true;
 
+    /** Usage: java client.Main [server-address] [port]   (default 127.0.0.1 10000) */
     public static void main(String[] args) {
+        if (args.length > 0)
+            NIOClient.ServerIP = args[0];
+        if (args.length > 1)
+            NIOClient.ServerPort = Integer.parseInt(args[1]);
         
         //initialize GUI thread    
         if (INIT_GRAPHICS) {

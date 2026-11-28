@@ -99,6 +99,11 @@ public class GameClient extends JPanel implements Runnable {
     public void run() {
         while (running) {
             render();
+            try {
+                Thread.sleep(16); // about 60 frames a second instead of as many as the CPU can draw
+            } catch (InterruptedException e) {
+                return;
+            }
         }
     }
     

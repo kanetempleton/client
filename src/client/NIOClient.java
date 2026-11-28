@@ -26,8 +26,10 @@ import java.util.Set;
 
 public class NIOClient implements Runnable {
     
-    private static final String ServerIP = "127.0.0.1";
-    private static final int ServerPort = 10000;
+    public static String ServerIP = "127.0.0.1";   // set from the command line in Main
+    public static int ServerPort = 10000;
+    /** Set before logging out, so the client connects again and shows the login screen. */
+    public volatile boolean reconnect = false;
     
     
     private int serverID;
@@ -57,7 +59,8 @@ public class NIOClient implements Runnable {
         boolean closeConnection = false;
         Selector selector = null;
         SocketChannel socketChannel = null;
-        ByteBuffer readBytes = ByteBuffer.allocate(256);
+        ByteBuffer readBytes = ByteBuffer.allocate(2048);
+        String pending = ""; // text received that is not yet a whole packet
         
         try {
             System.out.println("Attempting to connect to "+ServerIP+":"+ServerPort);
@@ -114,7 +117,7 @@ public class NIOClient implements Runnable {
                 
                 
                 //handle connections
-                int numConnects = selector.select(1);
+                int numConnects = selector.select(20); // was select(1): no need to spin a core
                 if (numConnects != 0) {
                     
                     Set keys = selector.selectedKeys(); //current sockets
@@ -125,10 +128,20 @@ public class NIOClient implements Runnable {
                         if ((key.readyOps() & SelectionKey.OP_READ) == SelectionKey.OP_READ) { //incoming data from server
                             SocketChannel sc = (SocketChannel)key.channel();
                             readBytes.clear();
-                            sc.read(readBytes);
+                            int n = sc.read(readBytes);
+                            if (n < 0) { // the server closed the connection
+                                System.out.println("Connection closed by server.");
+                                closeConnection=true;
+                                break;
+                            }
                             readBytes.flip();
-                            String data = new String( readBytes.array(), Charset.forName("UTF-8") );
-                            
+                            // only the bytes just read: the 2019 version decoded the whole array,
+                            // which replayed old packets left over from earlier reads
+                            String data = pending + new String( readBytes.array(), 0, n, Charset.forName("UTF-8") );
+                            int lastClose = data.lastIndexOf("]%]");
+                            pending = lastClose < 0 ? data : data.substring(lastClose+3);
+                            if (pending.length() > 4096)
+                                pending = "";
                             String[] incoming = Packet.packets(data); //process incoming data stream as packets
                             for (int i=0; i<incoming.length; i++) {
                                 Packet p = new Packet(incoming[i]);
@@ -203,7 +216,12 @@ public class NIOClient implements Runnable {
     */
     @Override
     public void run() {
-        connectToServer();
+        do {
+            reconnect = false;
+            serverID = -1;
+            connected = false;
+            connectToServer();
+        } while (reconnect);
     }
     
     /** sendMessage(type,text,s)

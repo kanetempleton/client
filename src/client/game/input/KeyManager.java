@@ -111,6 +111,11 @@ public class KeyManager implements KeyListener, Runnable {
             z = keys[KeyEvent.VK_Z];
             space = keys[KeyEvent.VK_SPACE];
             enter = keys[KeyEvent.VK_ENTER];
+            try {
+                Thread.sleep(10); // this loop used to run flat out
+            } catch (InterruptedException ex) {
+                return;
+            }
             
         }
     }
