@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Game Test (2018 Java multiplayer client, browser port)</title>
+    <title>The Floor Is Lava</title>
     <style>
         html, body { margin: 0; background: #1b1b1b; color: #d6d6d6; font-family: Verdana, Geneva, sans-serif; font-size: 13px; }
         #wrap { max-width: 1180px; margin: 0 auto; padding: 8px; display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
@@ -60,7 +60,7 @@ if ((window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || /An
 </script>
 <div id="wrap">
     <div id="window">
-        <div id="titlebar">Game Test</div>
+        <div id="titlebar">The Floor Is Lava</div>
         <canvas id="canvas" width="800" height="600" tabindex="0" aria-label="Game client"></canvas>
         <input id="kbd" type="text" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" aria-label="Type in the game">
         <div id="controls">
@@ -82,7 +82,7 @@ if ((window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || /An
         <div id="log" aria-live="off"></div>
         <p style="margin-top:6px">Click LOGIN, type a username, press the Enter key, type a password, then click the Enter button.
             A name nobody has used becomes a new account.</p>
-        <p>In the world: arrow keys or WASD to walk, Enter to chat. Open this page in a second tab to meet yourself.</p>
+        <p>In the game: arrow keys or WASD to walk, Enter to chat. Tiles that bubble turn to lava a few seconds later, so step off them. Open this page in a second tab to play against yourself.</p>
     </div>
 </div>
 <!-- JBend fills this in (set game2018-ws ...). Left as it is, game.js connects to ws://<this host>:8092/ -->

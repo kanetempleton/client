@@ -32,7 +32,7 @@ public class Main  {
         
         //initialize GUI thread    
         if (INIT_GRAPHICS) {
-            gameClient = new GameClient("Game Test",WIDTH,HEIGHT);
+            gameClient = new GameClient("The Floor Is Lava",WIDTH,HEIGHT);
             new Thread(gameClient).start();
         }
         

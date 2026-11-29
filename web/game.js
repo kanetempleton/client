@@ -58,6 +58,7 @@
     function gameState() { screen = 'game'; show(LOGOUT); document.body.classList.add('in-game'); canvas.focus(); }
     function leaveWorld() {
         map = null; players = {}; me = -1; chatLog = []; typing = false; chatText = ''; held = null;
+        bubbling = {}; burning = {}; aliveMap = {}; over = null; diedAt = 0; confetti = [];
         document.body.classList.remove('in-game');
     }
 
@@ -143,6 +144,8 @@
             delete players[w[0]];
         } else if (type === 'CHAT') {
             say(w[0], w.slice(1).join(' '));
+        } else if (type === 'PHASE' || type === 'TILES' || type === 'ALIVE' || type === 'OVER') {
+            lavaPacket(type, w, body);
         } else if (type === 'DCONNECT') {
             if (ws) ws.close();
         }
@@ -165,47 +168,132 @@
         });
     }
 
+    // ---- THE FLOOR IS LAVA: what the server has told us about the game ----
+    var lava = { phase: 'IDLE', round: 0, endsAt: 0, alive: 0, playing: 0 };
+    var bubbling = {}, burning = {};        // "x,y" -> true
+    var aliveMap = {};                      // player id -> true if playing and alive
+    var over = null;                        // {headline, record, newRecord, at}
+    var diedAt = 0;                         // when you fell in, for the red flash
+    var confetti = [];
+
+    function tileSet(list) {
+        var s = {};
+        (list || '').split(';').forEach(function (xy) { if (xy) s[xy] = true; });
+        return s;
+    }
+
+    function lavaPacket(type, w, body) {
+        if (type === 'PHASE') {
+            lava.phase = w[0]; lava.round = parseInt(w[1], 10) || 0;
+            lava.endsAt = Date.now() + (parseInt(w[2], 10) || 0);
+            lava.alive = parseInt(w[3], 10) || 0; lava.playing = parseInt(w[4], 10) || 0;
+            if (lava.phase === 'LOBBY' || lava.phase === 'READY' && lava.round === 1) { over = null; confetti = []; }
+        } else if (type === 'TILES') {
+            if (w[0] === 'BUBBLE') { bubbling = tileSet(w[1]); burning = {}; }
+            else if (w[0] === 'LAVA') { burning = tileSet(w[1]); bubbling = {}; }
+            else { bubbling = {}; burning = {}; }
+        } else if (type === 'ALIVE') {
+            var was = aliveMap[w[0]];
+            aliveMap[w[0]] = w[1] === '1';
+            if (w[0] === me && was && w[1] === '0' && inGame()) diedAt = Date.now();
+        } else if (type === 'OVER') {
+            var parts = body.split('|');
+            over = { headline: parts[0] || '', record: parts[1] || '', newRecord: parts[2] === '1', at: Date.now() };
+            if (over.newRecord) for (var i = 0; i < 140; i++)
+                confetti.push({ x: Math.random() * 800, y: -Math.random() * 600, vy: 80 + Math.random() * 160, vx: -40 + Math.random() * 80, c: 'hsl(' + Math.floor(Math.random() * 360) + ',90%,60%)', s: 4 + Math.random() * 6 });
+        }
+    }
+
+    function inGame() { return ['READY', 'BUBBLE', 'CALM', 'LAVA'].indexOf(lava.phase) >= 0; }
+
+    function secsLeft() { return Math.max(0, Math.ceil((lava.endsAt - Date.now()) / 1000)); }
+
+    // write text no wider than maxW, shrinking the font if it has to
+    function fitText(text, x, y, size, maxW, weight) {
+        var s = size;
+        do { g.font = (weight || '') + ' ' + s + 'px Dialog, Arial, sans-serif'; s -= 2; } while (g.measureText(text).width > maxW && s > 10);
+        g.fillText(text, x, y);
+    }
+
+    function status() {
+        var mine = aliveMap[me];
+        switch (lava.phase) {
+            case 'LOBBY': return { t: 'Next game in ' + secsLeft() + '...', c: '#ffd27a' };
+            case 'READY': return { t: mine ? 'Watch the floor...' : 'Spectating', c: mine ? '#ffffff' : '#9a9a9a' };
+            case 'BUBBLE': return { t: mine ? 'Remember the bubbling tiles!' : 'Spectating', c: mine ? '#ffb347' : '#9a9a9a' };
+            case 'CALM': return { t: mine ? 'Get off them! ' + secsLeft() : 'Spectating', c: mine ? '#ff7043' : '#9a9a9a' };
+            case 'LAVA': return { t: mine ? 'THE FLOOR IS LAVA!' : 'Spectating', c: mine ? '#ff3d00' : '#9a9a9a' };
+            case 'OVER': return { t: 'Game over', c: '#ffd27a' };
+            default: return { t: 'Waiting for players', c: '#9a9a9a' };
+        }
+    }
+
     function renderGame(dt) {
-        // top bar
+        var now = Date.now();
+        // top bar: the game on the left, you on the right
         g.fillStyle = '#111';
         g.fillRect(0, 0, 800, MAP_Y);
-        g.font = (touch ? 22 : 14) + 'px Dialog, Arial, sans-serif';   // phones show the screen at half size: bigger text
         var mine = players[me];
-        var count = Object.keys(players).length;
+        g.textAlign = 'left';
+        g.fillStyle = '#ff5a1f';
+        fitText('THE FLOOR IS LAVA', 14, touch ? 27 : 24, touch ? 24 : 18, 330, 'bold');
+        var st = status();
+        g.fillStyle = st.c;
+        fitText(st.t, 14, touch ? 53 : 47, touch ? 24 : 16, 400, 'bold');
+        g.textAlign = 'right';
         g.fillStyle = 'white';
-        g.fillText((mine ? mine.name : '') + '    x ' + (mine ? mine.x : '-') + '   y ' + (mine ? mine.y : '-'), 14, 26);
+        var info = inGame() || lava.phase === 'OVER' ? 'Round ' + lava.round + '   ' + lava.alive + '/' + lava.playing + ' alive' : Object.keys(players).length + ' online';
+        fitText(info, 685, touch ? 27 : 24, touch ? 22 : 15, 300);
         g.fillStyle = '#9a9a9a';
-        g.fillText(count + ' player' + (count === 1 ? '' : 's') + ' in the world', 14, touch ? 52 : 46);
+        if (mine) fitText(mine.name + '  (' + mine.x + ', ' + mine.y + ')', 685, touch ? 53 : 47, touch ? 20 : 13, 300);
+        g.textAlign = 'left';
 
         // map
         if (map) {
             for (var y = 0; y < mapH; y++) {
                 for (var x = 0; x < mapW; x++) {
-                    var t = map.charAt(y * mapW + x), px = x * TILE, py = MAP_Y + y * TILE;
+                    var t = map.charAt(y * mapW + x), px = x * TILE, py = MAP_Y + y * TILE, key = x + ',' + y;
                     g.fillStyle = COLORS[t] || '#000';
                     g.fillRect(px, py, TILE, TILE);
                     if (t === '#') { g.fillStyle = '#747474'; g.fillRect(px + 3, py + 3, TILE - 10, TILE - 12); }
                     else if (t === '~') { g.fillStyle = '#3f6fd6'; g.fillRect(px + 6, py + 10, 12, 2); g.fillRect(px + 16, py + 21, 10, 2); }
                     else if (t === '.' && (x * 7 + y * 13) % 5 === 0) { g.fillStyle = '#3d9140'; g.fillRect(px + 12, py + 14, 3, 6); }
+                    if (burning[key]) drawLava(px, py, x, y, now);
+                    else if (bubbling[key]) drawBubbles(px, py, x, y, now);
                 }
             }
         }
 
-        // players, yourself last so you're drawn on top
+        // players: the dead and the spectators are ghosts; you're drawn last, on top
         g.font = (touch ? 17 : 11) + 'px Dialog, Arial, sans-serif';
         g.textAlign = 'center';
         Object.keys(players).sort(function (a, b) { return (a === me) - (b === me); }).forEach(function (id) {
             var p = players[id];
             approach(p, dt);
             var px = p.dx * TILE, py = MAP_Y + p.dy * TILE;
+            g.globalAlpha = (inGame() || lava.phase === 'OVER') && !aliveMap[id] ? 0.35 : 1;
             if (alien.naturalWidth) g.drawImage(alien, px, py, TILE, TILE);
             else { g.fillStyle = '#4060ff'; g.fillRect(px + 6, py + 6, 20, 20); }
             g.fillStyle = 'rgba(0,0,0,0.75)';
             g.fillText(p.name, px + TILE / 2 + 1, py - 2);
             g.fillStyle = id === me ? 'white' : '#ffe27a';
             g.fillText(p.name, px + TILE / 2, py - 3);
+            g.globalAlpha = 1;
         });
         g.textAlign = 'left';
+
+        // you fell in
+        if (diedAt && now - diedAt < 2200 && !(over && lava.phase === 'OVER')) {
+            var a = 1 - (now - diedAt) / 2200;
+            g.fillStyle = 'rgba(255, 40, 0, ' + (0.35 * a) + ')';
+            g.fillRect(0, MAP_Y, 800, CHAT_Y - MAP_Y);
+            g.textAlign = 'center';
+            g.fillStyle = 'rgba(255, 255, 255, ' + a + ')';
+            fitText('YOU FELL IN THE LAVA', 400, 300, touch ? 58 : 44, 760, 'bold');
+            g.textAlign = 'left';
+        }
+
+        if (over && lava.phase === 'OVER') drawOver(dt, now);
 
         // chat
         g.fillStyle = '#0b0b0b';
@@ -223,6 +311,98 @@
         var caret = typing && Math.floor(Date.now() / 500) % 2 ? '|' : '';
         g.fillStyle = typing ? 'white' : '#666';
         g.fillText(typing ? '> ' + chatText + caret : (touch ? 'Tap CHAT to talk' : 'Press Enter to chat'), 10, 592);
+    }
+
+    // a tile about to turn: orange glow and bubbles rising
+    function drawBubbles(px, py, x, y, now) {
+        // the tile stays as it is; little bubbles rise out of it and pop
+        for (var i = 0; i < 4; i++) {
+            var phase = ((now / 900) + i / 4 + (x * 7 + y * 3) % 10 / 10) % 1;
+            var bx = px + 5 + ((i * 13 + x * 5 + y * 3) % 22), by = py + TILE - 5 - phase * (TILE - 12);
+            var r = 2 + 3 * phase, a = phase < 0.85 ? 0.9 : (1 - phase) / 0.15 * 0.9;
+            if (phase > 0.85) r += (phase - 0.85) * 20;    // the pop
+            g.fillStyle = 'rgba(255, 255, 255, ' + (0.25 * a) + ')';
+            g.strokeStyle = 'rgba(255, 255, 255, ' + a + ')';
+            g.lineWidth = 1.5;
+            g.beginPath();
+            g.arc(bx, by, r, 0, Math.PI * 2);
+            g.fill();
+            g.stroke();
+            if (phase < 0.85) {
+                g.fillStyle = 'rgba(255, 255, 255, ' + a + ')';
+                g.fillRect(bx - r * 0.5, by - r * 0.6, 1.5, 1.5);
+            }
+        }
+    }
+
+    // lava: hot, moving, bright
+    function drawLava(px, py, x, y, now) {
+        var grad = g.createLinearGradient(px, py, px + TILE, py + TILE);
+        grad.addColorStop(0, '#ff3d00');
+        grad.addColorStop(0.5 + 0.3 * Math.sin(now / 250 + x + y), '#ffab00');
+        grad.addColorStop(1, '#d50000');
+        g.fillStyle = grad;
+        g.fillRect(px, py, TILE, TILE);
+        g.fillStyle = 'rgba(255, 245, 157, 0.8)';
+        var o = (now / 90 + x * 9 + y * 5) % TILE;
+        g.fillRect(px + (o % 20) + 4, py + 8, 6, 3);
+        g.fillRect(px + ((o + 13) % 22) + 3, py + 21, 8, 3);
+    }
+
+    // the title on the main menu: the game's name, glowing, over a strip of lava
+    function drawTitle() {
+        var now = Date.now();
+        for (var x = 0; x < 25; x++) drawLava(x * 32, 380, x, 0, now);
+        g.textAlign = 'center';
+        var grad = g.createLinearGradient(0, 120, 0, 200);
+        grad.addColorStop(0, '#ffe082');
+        grad.addColorStop(0.5, '#ff6d00');
+        grad.addColorStop(1, '#d50000');
+        g.fillStyle = grad;
+        g.shadowColor = 'rgba(255, 80, 0, ' + (0.5 + 0.3 * Math.sin(now / 300)) + ')';
+        g.shadowBlur = 24;
+        g.font = 'bold 72px Impact, "Arial Black", Arial, sans-serif';
+        g.fillText('THE FLOOR', 400, 130);
+        g.fillText('IS LAVA', 400, 205);
+        g.shadowBlur = 0;
+        g.fillStyle = '#9a9a9a';
+        g.font = (touch ? 20 : 15) + 'px Dialog, Arial, sans-serif';
+        g.fillText('Survive as many rounds as you can. Last one standing wins.', 400, 450);
+        g.textAlign = 'left';
+    }
+
+    // the results, and a celebration if you just set the world record
+    function drawOver(dt, now) {
+        var t = Math.min(1, (now - over.at) / 400);
+        var bw = 700, bh = over.newRecord ? 250 : 180, bx = 50, by = MAP_Y + (CHAT_Y - MAP_Y - bh) / 2;
+        g.fillStyle = 'rgba(0, 0, 0, ' + 0.8 * t + ')';
+        g.fillRect(bx, by, bw, bh);
+        g.strokeStyle = over.newRecord ? 'hsl(' + (now / 6 % 360) + ', 90%, 60%)' : '#ff5a1f';
+        g.lineWidth = over.newRecord ? 6 : 3;
+        g.strokeRect(bx, by, bw, bh);
+        g.textAlign = 'center';
+        g.globalAlpha = t;
+        var y = by + 58;
+        if (over.newRecord) {
+            g.fillStyle = 'hsl(' + (now / 4 % 360) + ', 95%, 65%)';
+            fitText('CONGRATULATIONS!', 400, y, touch ? 48 : 40, 650, 'bold');
+            g.fillStyle = 'white';
+            fitText('NEW WORLD RECORD', 400, y + 44, touch ? 32 : 26, 650, 'bold');
+            y += 96;
+        }
+        g.fillStyle = '#ffd27a';
+        fitText(over.headline, 400, y, touch ? 40 : 32, 650, 'bold');
+        g.fillStyle = 'white';
+        fitText(over.record, 400, y + (touch ? 50 : 44), touch ? 26 : 18, 650);
+        g.fillStyle = '#9a9a9a';
+        fitText('Next game in ' + secsLeft() + '...', 400, by + bh - 18, touch ? 22 : 14, 650);
+        g.globalAlpha = 1;
+        g.textAlign = 'left';
+        confetti.forEach(function (c) {
+            c.y += c.vy * dt; c.x += c.vx * dt;
+            if (c.y > CHAT_Y) { c.y = MAP_Y - 10; c.x = Math.random() * 800; }
+            if (c.y > MAP_Y) { g.fillStyle = c.c; g.fillRect(c.x, c.y, c.s, c.s * 0.6); }
+        });
     }
 
     var last = performance.now();
@@ -252,6 +432,7 @@
                 g.fillStyle = 'red';
                 g.fillText(rejectReason, 50, 50);
             }
+            if (screen === 0) drawTitle();
         }
         buttons.forEach(function (b) {
             if (!b.visible) return;

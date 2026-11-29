@@ -1,14 +1,18 @@
-# client
+# client: The Floor Is Lava
 
-The client half of the first multiplayer game I tried to write, in January 2019: a Java Swing window with a
+The client for **The Floor Is Lava**, a multiplayer survival game where the floor melts a little more every round
+and the last player standing wins.
+
+It started as the client half of the first multiplayer game I tried to write, in January 2019: a Java Swing window with a
 hand-rolled render loop, buttons, text input and a NIO socket to
 [kanetempleton/TCPServer](https://github.com/kanetempleton/TCPServer).
 
-**Try it in a browser:** https://kanetempleton.com/JBend/demo/game2018/
+**Play it in a browser or on a phone:** https://kanetempleton.com/play/java-game
 
 In 2019 it had a login screen and, behind it, a screen that said "render gameplay here". That is where the project
-stopped. The 2026 release adds what was meant to come next: a shared map you walk around with other players, and
-chat. The browser version also puts the networking on show: next to the game window it lists every packet sent
+stopped. The 2026 release adds what was meant to come next: a shared map you walk around with other players,
+chat, and a game to play on it. The rules are in the
+[server's README](https://github.com/kanetempleton/TCPServer#the-game). The browser version also puts the networking on show: next to the game window it lists every packet sent
 and received. Desktop and browser players see each other.
 
 ## Two clients, one protocol
@@ -38,7 +42,8 @@ Needs a JDK (11+) and a running server.
 ```
 
 Click LOGIN, type a username, press Enter, type a password, click Enter. A username nobody has used becomes a new
-account. In the world, arrow keys walk and Enter starts and sends a chat line.
+account. In the game, arrow keys walk and Enter starts and sends a chat line. Step off the tiles that bubble before
+they turn to lava.
 
 ## Run the browser client
 
@@ -56,7 +61,7 @@ src/client/
   PacketHandler.java       what each packet from the server does
   OutputHandler.java       sending
   game/GameClient.java     the window and render loop
-  game/World.java          the map, players and chat the server has sent (2026)
+  game/World.java          the map, players, chat and game state the server has sent (2026)
   game/state/              Login and Game: the two screens
   game/gfx/                Assets, Button, ButtonHandler
   game/input/              KeyManager, MouseManager
@@ -73,6 +78,8 @@ web/                       the browser port: index.html, game.js, buttons/
 - **Log Out** did nothing. It now tells the server, returns to the login screen (without leaving the Log Out
   button behind) and reconnects.
 - **The game screen** draws the world: the map, every player, and chat. Arrow keys walk, Enter chats.
+- **The Floor Is Lava:** a title screen, a status bar, bubbling and lava tiles, dead players and spectators as
+  ghosts, and the results, with a congratulations banner and confetti when you set the world record.
 - **CPU.** The render loop, the key polling thread and the network loop each ran flat out. They now pace themselves.
 - **Server address** is a command-line argument instead of a constant.
 - **The browser port** in `web/`, including phones: an arcade D-pad under the screen (hold to walk, slide your

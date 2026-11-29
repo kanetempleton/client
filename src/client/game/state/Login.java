@@ -38,6 +38,22 @@ public class Login extends ClientState {
     }
     
     public void renderDetails(Graphics g) {
+        if (state==0) { // the title screen (2026): the game has a name now
+            long now = System.currentTimeMillis();
+            for (int x = 0; x < 25; x++)
+                Game.drawLava(g, x * 32, 380, x, 0, now);
+            java.awt.Graphics2D g2 = (java.awt.Graphics2D) g;
+            g2.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING, java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            g2.setPaint(new java.awt.GradientPaint(0, 70, new Color(0xffe082), 0, 205, new Color(0xd50000)));
+            Font T = new Font(Font.SANS_SERIF, Font.BOLD, 72);
+            g.setFont(T);
+            g.drawString("THE FLOOR", 400 - g.getFontMetrics().stringWidth("THE FLOOR") / 2, 130);
+            g.drawString("IS LAVA", 400 - g.getFontMetrics().stringWidth("IS LAVA") / 2, 205);
+            g.setColor(Color.gray);
+            g.setFont(new Font(Font.DIALOG, Font.PLAIN, 15));
+            String s = "Survive as many rounds as you can. Last one standing wins.";
+            g.drawString(s, 400 - g.getFontMetrics().stringWidth(s) / 2, 450);
+        }
         if (state==1 || state==4) {
             g.setColor(Color.red);
             Font F = new Font(Font.SERIF,2,24);

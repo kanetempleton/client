@@ -25,6 +25,11 @@ public class Packet {
     public static final String MAP = "MAP";
     public static final String PLAYER = "PLAYER";
     public static final String LEAVE = "LEAVE";
+    // THE FLOOR IS LAVA
+    public static final String PHASE = "PHASE";
+    public static final String TILES = "TILES";
+    public static final String ALIVE = "ALIVE";
+    public static final String OVER = "OVER";
     
     private String packetType,packetData;
     private int packetID;

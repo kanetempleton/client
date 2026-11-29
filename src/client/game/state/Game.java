@@ -6,6 +6,7 @@
     2019: "This is not even remotely developed." It drew "render gameplay here".
     2026: it draws the world the server sends (game/World.java): the map, every
     player on it, and chat. Arrow keys walk, Enter starts and sends a chat line.
+    And it is THE FLOOR IS LAVA: bubbling tiles, lava, ghosts, and the results.
  */
 package client.game.state;
 
@@ -15,9 +16,13 @@ import client.game.World;
 import client.game.gfx.Assets;
 import client.game.gfx.ButtonHandler;
 
+import java.awt.AlphaComposite;
+import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.LinearGradientPaint;
 import java.awt.event.KeyEvent;
 import java.util.List;
 
@@ -44,17 +49,31 @@ public class Game extends ClientState {
         double dt = Math.min(0.1, (now - lastFrame) / 1000.0);
         lastFrame = now;
 
-        // top bar
+        // top bar: the game on the left, you on the right
         g.setColor(new Color(0x111111));
         g.fillRect(0, 0, 800, MAP_Y);
-        g.setFont(new Font(Font.DIALOG, Font.PLAIN, 14));
         World.Player mine = World.myPlayer();
         List<World.Player> players = World.players();
+        String phase = World.phase();
+        boolean myAlive = World.isAlive(World.me());
+        boolean showing = World.inGame() || phase.equals("OVER");
+        g.setColor(LAVA_TEXT);
+        g.setFont(new Font(Font.DIALOG, Font.BOLD, 18));
+        g.drawString("THE FLOOR IS LAVA", 14, 24);
+        String[] st = status(phase, myAlive);
+        g.setColor(new Color(Integer.parseInt(st[1], 16)));
+        g.setFont(new Font(Font.DIALOG, Font.BOLD, 16));
+        g.drawString(st[0], 14, 47);
+        g.setFont(new Font(Font.DIALOG, Font.PLAIN, 15));
+        String info = showing ? "Round " + World.round() + "   " + World.aliveCount() + "/" + World.playing() + " alive" : players.size() + " online";
         g.setColor(Color.white);
-        if (mine != null)
-            g.drawString(mine.name + "    x " + mine.x + "   y " + mine.y, 14, 26);
-        g.setColor(NOTICE);
-        g.drawString(players.size() + (players.size() == 1 ? " player" : " players") + " in the world", 14, 46);
+        g.drawString(info, 685 - g.getFontMetrics().stringWidth(info), 24);
+        if (mine != null) {
+            String me = mine.name + "  (" + mine.x + ", " + mine.y + ")";
+            g.setFont(new Font(Font.DIALOG, Font.PLAIN, 13));
+            g.setColor(NOTICE);
+            g.drawString(me, 685 - g.getFontMetrics().stringWidth(me), 47);
+        }
 
         // map
         if (World.hasMap()) {
@@ -77,16 +96,23 @@ public class Game extends ClientState {
                             g.setColor(GRASS); g.fillRect(px, py, TILE, TILE);
                             if ((x * 7 + y * 13) % 5 == 0) { g.setColor(BLADE); g.fillRect(px + 12, py + 14, 3, 6); }
                     }
+                    if (World.lava(x, y))
+                        drawLava(g, px, py, x, y, now);
+                    else if (World.bubbling(x, y))
+                        drawBubbles(g, px, py, x, y, now);
                 }
             }
         }
 
-        // players
+        // players: the dead and the spectators are ghosts
+        Graphics2D g2 = (Graphics2D) g;
         g.setFont(new Font(Font.DIALOG, Font.PLAIN, 11));
         for (World.Player p : players) {
             p.dx = glide(p.dx, p.x, dt);
             p.dy = glide(p.dy, p.y, dt);
             int px = (int) Math.round(p.dx * TILE), py = MAP_Y + (int) Math.round(p.dy * TILE);
+            boolean ghost = showing && !World.isAlive(p.id);
+            g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, ghost ? 0.35f : 1f));
             if (Assets.alien != null)
                 g.drawImage(Assets.alien, px, py, TILE, TILE, null);
             else {
@@ -98,7 +124,22 @@ public class Game extends ClientState {
             g.drawString(p.name, px + TILE / 2 - w / 2 + 1, py - 2);
             g.setColor(p.id == World.me() ? Color.white : NAME);
             g.drawString(p.name, px + TILE / 2 - w / 2, py - 3);
+            g2.setComposite(AlphaComposite.SrcOver);
         }
+
+        // you fell in
+        long died = World.diedAt();
+        String[] over = World.over();
+        if (died > 0 && now - died < 2200 && !(over != null && phase.equals("OVER"))) {
+            float a = 1f - (now - died) / 2200f;
+            g.setColor(new Color(1f, 0.15f, 0f, 0.35f * a));
+            g.fillRect(0, MAP_Y, 800, CHAT_Y - MAP_Y);
+            g.setColor(new Color(1f, 1f, 1f, a));
+            centered(g, "YOU FELL IN THE LAVA", 300, new Font(Font.DIALOG, Font.BOLD, 44));
+        }
+
+        if (over != null && phase.equals("OVER"))
+            drawOver(g, over, now);
 
         // chat
         g.setColor(new Color(0x0b0b0b));
@@ -116,6 +157,92 @@ public class Game extends ClientState {
         }
         g.setColor(chatting ? Color.white : Color.gray);
         g.drawString(chatting ? "> " + chatText + ((now / 500) % 2 == 0 ? "|" : "") : "Press Enter to chat", 10, 592);
+    }
+
+    private static final Color LAVA_TEXT = new Color(0xff5a1f);
+
+    private static String[] status(String phase, boolean alive) {
+        long secs = (World.msLeft() + 999) / 1000;
+        switch (phase) {
+            case "LOBBY": return new String[]{"Next game in " + secs + "...", "ffd27a"};
+            case "READY": return alive ? new String[]{"Watch the floor...", "ffffff"} : new String[]{"Spectating", "9a9a9a"};
+            case "BUBBLE": return alive ? new String[]{"Remember the bubbling tiles!", "ffb347"} : new String[]{"Spectating", "9a9a9a"};
+            case "CALM": return alive ? new String[]{"Get off them! " + secs, "ff7043"} : new String[]{"Spectating", "9a9a9a"};
+            case "LAVA": return alive ? new String[]{"THE FLOOR IS LAVA!", "ff3d00"} : new String[]{"Spectating", "9a9a9a"};
+            case "OVER": return new String[]{"Game over", "ffd27a"};
+            default: return new String[]{"Waiting for players", "9a9a9a"};
+        }
+    }
+
+    // a tile about to turn: the tile stays as it is, with little bubbles rising out of it and popping
+    private static void drawBubbles(Graphics g, int px, int py, int x, int y, long now) {
+        Graphics2D g2 = (Graphics2D) g;
+        g2.setStroke(new BasicStroke(1.5f));
+        for (int i = 0; i < 4; i++) {
+            double ph = ((now / 900.0) + i / 4.0 + ((x * 7 + y * 3) % 10) / 10.0) % 1;
+            double bx = px + 5 + ((i * 13 + x * 5 + y * 3) % 22), by = py + TILE - 5 - ph * (TILE - 12);
+            double r = 2 + 3 * ph;
+            float a = (float) (ph < 0.85 ? 0.9 : (1 - ph) / 0.15 * 0.9);
+            if (ph > 0.85)
+                r += (ph - 0.85) * 20;   // the pop
+            java.awt.geom.Ellipse2D.Double e = new java.awt.geom.Ellipse2D.Double(bx - r, by - r, r * 2, r * 2);
+            g2.setColor(new Color(1f, 1f, 1f, 0.25f * a));
+            g2.fill(e);
+            g2.setColor(new Color(1f, 1f, 1f, a));
+            g2.draw(e);
+            if (ph < 0.85)
+                g2.fill(new java.awt.geom.Rectangle2D.Double(bx - r * 0.5, by - r * 0.6, 1.5, 1.5));
+        }
+        g2.setStroke(new BasicStroke(1));
+    }
+
+    // lava: hot, moving, bright
+    static void drawLava(Graphics g, int px, int py, int x, int y, long now) {
+        Graphics2D g2 = (Graphics2D) g;
+        float mid = (float) (0.5 + 0.3 * Math.sin(now / 250.0 + x + y));
+        g2.setPaint(new LinearGradientPaint(px, py, px + TILE, py + TILE, new float[]{0f, mid, 1f},
+                new Color[]{new Color(0xff3d00), new Color(0xffab00), new Color(0xd50000)}));
+        g2.fillRect(px, py, TILE, TILE);
+        g.setColor(new Color(1f, 0.96f, 0.62f, 0.8f));
+        int o = (int) ((now / 90 + x * 9 + y * 5) % TILE);
+        g.fillRect(px + (o % 20) + 4, py + 8, 6, 3);
+        g.fillRect(px + ((o + 13) % 22) + 3, py + 21, 8, 3);
+    }
+
+    // the results, and a celebration if you just set the world record
+    private static void drawOver(Graphics g, String[] over, long now) {
+        boolean record = over[2].equals("1");
+        int bw = 700, bh = record ? 250 : 180, bx = 50, by = MAP_Y + (CHAT_Y - MAP_Y - bh) / 2;
+        g.setColor(new Color(0f, 0f, 0f, 0.8f));
+        g.fillRect(bx, by, bw, bh);
+        Graphics2D g2 = (Graphics2D) g;
+        g2.setStroke(new BasicStroke(record ? 6 : 3));
+        g.setColor(record ? Color.getHSBColor((now / 6 % 360) / 360f, 0.9f, 1f) : LAVA_TEXT);
+        g.drawRect(bx, by, bw, bh);
+        g2.setStroke(new BasicStroke(1));
+        int y = by + 58;
+        if (record) {
+            g.setColor(Color.getHSBColor((now / 4 % 360) / 360f, 0.8f, 1f));
+            centered(g, "CONGRATULATIONS!", y, new Font(Font.DIALOG, Font.BOLD, 40));
+            g.setColor(Color.white);
+            centered(g, "NEW WORLD RECORD", y + 44, new Font(Font.DIALOG, Font.BOLD, 26));
+            y += 96;
+        }
+        g.setColor(new Color(0xffd27a));
+        centered(g, over[0], y, new Font(Font.DIALOG, Font.BOLD, 30));
+        g.setColor(Color.white);
+        centered(g, over[1], y + 42, new Font(Font.DIALOG, Font.PLAIN, 17));
+        g.setColor(NOTICE);
+        centered(g, "Next game in " + (World.msLeft() + 999) / 1000 + "...", by + bh - 18, new Font(Font.DIALOG, Font.PLAIN, 14));
+    }
+
+    // centre text on the 800-wide screen, shrinking it until it fits
+    private static void centered(Graphics g, String text, int y, Font f) {
+        Font font = f;
+        while (g.getFontMetrics(font).stringWidth(text) > 650 && font.getSize() > 10)
+            font = font.deriveFont((float) font.getSize() - 2);
+        g.setFont(font);
+        g.drawString(text, 400 - g.getFontMetrics().stringWidth(text) / 2, y);
     }
 
     // glide a drawn coordinate toward the real one; a step takes about 110 ms

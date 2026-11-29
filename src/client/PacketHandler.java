@@ -53,6 +53,21 @@ public class PacketHandler {
             if (sp > 0)
                 World.say(data.substring(0, sp), data.substring(sp + 1));
         }
+        else if (type.equals(Packet.PHASE)) {         // "<phase> <round> <ms left> <alive> <playing>"
+            String[] m = data.split(" ");
+            World.setPhase(m[0], Integer.parseInt(m[1]), Long.parseLong(m[2]), Integer.parseInt(m[3]), Integer.parseInt(m[4]));
+        }
+        else if (type.equals(Packet.TILES)) {         // "BUBBLE|LAVA|NONE <x,y;x,y;...>"
+            String[] m = data.split(" ", 2);
+            World.setTiles(m[0], m.length > 1 ? m[1] : "");
+        }
+        else if (type.equals(Packet.ALIVE)) {         // "<player id> 1|0"
+            String[] m = data.split(" ");
+            World.setAlive(Integer.parseInt(m[0]), m[1].equals("1"));
+        }
+        else if (type.equals(Packet.OVER)) {          // "<headline>|<record>|<1 if you set the world record>"
+            World.setOver(data);
+        }
         else if (type.equals(Packet.TEXT)) {
             World.say("", data);
         }
