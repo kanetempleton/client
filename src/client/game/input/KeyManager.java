@@ -141,8 +141,12 @@ public class KeyManager implements KeyListener, Runnable {
         int field = Main.gameClient.state.currentTextField();
         switch (key) {
             case KeyEvent.VK_ENTER:
-                //Main.gameClient.state.printOutText(0);
-                Main.gameClient.state.switchTextField(1-field);
+                // Enter moves from the username to the password, and from the password logs in (2026)
+                if (field == 1 && Main.gameClient.state.buildText[0].length() > 0 && Main.gameClient.state.buildText[1].length() > 0) {
+                    Main.serverClient.outputHandler.sendMessage(client.Packet.LOGIN, Main.gameClient.state.buildText[0] + ";;" + Main.gameClient.state.buildText[1]);
+                    ((client.game.state.Login) Main.gameClient.state).loading();
+                } else
+                    Main.gameClient.state.switchTextField(1-field);
                 break;
             case KeyEvent.VK_A:
                 Main.gameClient.state.appendToText("a",field);

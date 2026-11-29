@@ -10,7 +10,8 @@
     where <data> starts with the id the server assigned this client. The login
     screen is taken from Login.java and ButtonHandler.java. The world (a shared
     map, walking, chat) was added in 2026, to both clients; see the server's
-    game/World.java for its packets.
+    game/World.java for its packets. The six worlds, the guest login and
+    everything in game/Hazards.java came with THE FLOOR IS LAVA, also 2026.
 */
 (function () {
     'use strict';
@@ -25,8 +26,9 @@
     var touch = document.body.classList.contains('touch');
 
     // ButtonHandler.java: ids and positions
-    var LOGIN = 0, LOGIN_ENTER = 1, LOGIN_CANCEL = 2, LOGOUT = 3;
-    var buttons = [{ x: 350, y: 250 }, { x: 250, y: 250 }, { x: 450, y: 250 }, { x: 700, y: 0 }];
+    var LOGIN = 0, LOGIN_ENTER = 1, LOGIN_CANCEL = 2, LOGOUT = 3, GUEST = 4;
+    var buttons = [{ x: 350, y: 250 }, { x: 290, y: 310 }, { x: 410, y: 310 }, { x: 700, y: 0 }, { x: 350, y: 318 }];
+    var BOX_X = 250, BOX_W = 300, BOX_H = 44, USER_Y = 168, PASS_Y = 248;   // the login boxes (2026)
     buttons.forEach(function (b, i) {
         b.visible = false;
         b.img = new Image();
@@ -52,13 +54,14 @@
 
     function show() { for (var i = 0; i < buttons.length; i++) buttons[i].visible = false; for (i = 0; i < arguments.length; i++) buttons[arguments[i]].visible = true; }
 
-    function mainMenu() { screen = 0; listeningForText = false; buildText[1] = ''; show(LOGIN); leaveWorld(); }
-    function enterLoginCredentials(rejected) { screen = rejected ? 4 : 1; listeningForText = true; show(LOGIN_ENTER, LOGIN_CANCEL); if (touch) typeInto(textField); else canvas.focus(); }
+    function mainMenu() { screen = 0; listeningForText = false; buildText[1] = ''; show(LOGIN, GUEST); leaveWorld(); }
+    function enterLoginCredentials(rejected) { if (!rejected) textField = 0; screen = rejected ? 4 : 1; listeningForText = true; show(LOGIN_ENTER, LOGIN_CANCEL); if (touch) typeInto(textField); else canvas.focus(); }
     function loading() { screen = 3; listeningForText = false; buildText = ['', '']; textField = 0; show(); }
     function gameState() { screen = 'game'; show(LOGOUT); document.body.classList.add('in-game'); canvas.focus(); }
     function leaveWorld() {
         map = null; players = {}; me = -1; chatLog = []; typing = false; chatText = ''; held = null;
         bubbling = {}; burning = {}; aliveMap = {}; over = null; diedAt = 0; confetti = [];
+        npcs = {}; rumbles = []; rattles = []; aims = []; zaps = []; hotSet = {}; worldN = 1; stepMs = 110; lava.phase = 'IDLE';
         document.body.classList.remove('in-game');
     }
 
@@ -79,7 +82,7 @@
 
     function send(type, text) {
         if (!ws || ws.readyState !== 1 || serverID < 0) return;
-        var p = packet(type, serverID + ' ' + text);
+        var p = packet(type, serverID + (text ? ' ' + text : ''));
         ws.send(p);
         log('out', '> ' + (type === 'LOGIN' ? packet(type, serverID + ' ' + text.split(';;')[0] + ';;' + '*'.repeat((text.split(';;')[1] || '').length)) : p));
     }
@@ -146,6 +149,8 @@
             say(w[0], w.slice(1).join(' '));
         } else if (type === 'PHASE' || type === 'TILES' || type === 'ALIVE' || type === 'OVER') {
             lavaPacket(type, w, body);
+        } else if (type === 'WORLD' || type === 'NPC' || type === 'FX' || type === 'HOT') {
+            hazardPacket(type, w);
         } else if (type === 'DCONNECT') {
             if (ws) ws.close();
         }
@@ -158,15 +163,6 @@
 
     // ---- rendering (GameClient.render -> state.render) ----
     var COLORS = { '#': '#5b5b5b', '~': '#1d4fb8', '.': '#2f7d32', '=': '#9c7a45' };
-
-    function approach(p, dt) {               // glide toward the real tile; a step takes ~110 ms
-        var stepLen = dt * 10;
-        ['x', 'y'].forEach(function (a) {
-            var d = p[a] - p['d' + a];
-            if (Math.abs(d) > 2 || Math.abs(d) <= stepLen) p['d' + a] = p[a];
-            else p['d' + a] += d > 0 ? stepLen : -stepLen;
-        });
-    }
 
     // ---- THE FLOOR IS LAVA: what the server has told us about the game ----
     var lava = { phase: 'IDLE', round: 0, endsAt: 0, alive: 0, playing: 0 };
@@ -182,6 +178,261 @@
         return s;
     }
 
+    // ---- the six worlds (2026): how each one looks, and what lives in it ----
+    var WORLDS = [
+        { name: 'Meadow', blurb: 'Just the floor.', sky: '#2f7d32' },
+        { name: 'Winter', blurb: 'Ice: you slide.', sky: '#e8eef5' },
+        { name: 'Desert', blurb: 'Snakes bite.', sky: '#e2c27d' },
+        { name: 'Volcano', blurb: 'Eruptions, lava rivers.', sky: '#3b3330' },
+        { name: 'City', blurb: 'Cars shove you.', sky: '#9e9e9e' },
+        { name: 'Moon', blurb: 'Slow. Aliens.', sky: '#8d8d8d' }
+    ];
+    var worldN = 1, stepMs = 110;
+    var npcs = {};                          // npc id -> {kind, x, y, dir, dx, dy}
+    var rumbles = [], rattles = [], aims = [], zaps = [];
+    var hotSet = {};                        // eruption lava: "x,y" -> true
+    var deathCause = '';
+    var CAR_COLORS = ['#e53935', '#1e88e5', '#fdd835', '#43a047', '#fb8c00', '#8e24aa', '#ffffff', '#00acc1'];
+    var CAUSES = { LAVA: 'YOU FELL IN THE LAVA', RIVER: 'YOU FELL IN THE LAVA', ERUPTION: 'CAUGHT IN THE ERUPTION', SNAKE: 'BITTEN BY A SNAKE', ALIEN: 'SLICED BY AN ALIEN', LASER: 'ZAPPED BY A LASER' };
+
+    function hazardPacket(type, w) {
+        var now = Date.now();
+        if (type === 'WORLD') {
+            worldN = parseInt(w[0], 10) || 1; stepMs = parseInt(w[2], 10) || 110;
+            npcs = {}; rumbles = []; rattles = []; aims = []; zaps = []; hotSet = {};
+        } else if (type === 'NPC') {
+            if (w[1] === 'GONE') { delete npcs[w[0]]; return; }
+            var x = parseInt(w[2], 10), y = parseInt(w[3], 10), n = npcs[w[0]];
+            if (!n) n = npcs[w[0]] = { kind: w[1], dx: x, dy: y, id: parseInt(w[0], 10) };
+            n.x = x; n.y = y; n.dir = w[4];
+        } else if (type === 'FX') {
+            var fx = { x: parseInt(w[1], 10), y: parseInt(w[2], 10), at: now };
+            if (w[0] === 'RUMBLE') { fx.until = now + parseInt(w[3], 10); rumbles.push(fx); }
+            else if (w[0] === 'RATTLE') { fx.until = now + parseInt(w[3], 10); rattles.push(fx); }
+            else if (w[0] === 'AIM') { fx.dir = w[3]; fx.len = parseInt(w[4], 10); fx.until = now + parseInt(w[5], 10); aims.push(fx); }
+            else if (w[0] === 'ZAP') { fx.dir = w[3]; fx.len = parseInt(w[4], 10); fx.until = now + 350; zaps.push(fx); aims = aims.filter(function (a) { return a.x !== fx.x || a.y !== fx.y; }); }
+        } else if (type === 'HOT') {
+            hotSet = w[0] === 'NONE' ? {} : tileSet(w[0]);
+        }
+    }
+
+    function tileAt(x, y) { return x < 0 || y < 0 || x >= mapW || y >= mapH ? '#' : map.charAt(y * mapW + x); }
+    function hash(x, y) { return ((x * 73856093) ^ (y * 19349663)) >>> 0; }
+
+    // one tile of the map, drawn the way its world looks
+    function drawTile(t, x, y, px, py, now) {
+        var h = hash(x, y), W = worldN;
+        if (W === 1) {                                    // the meadow: exactly as it was
+            g.fillStyle = COLORS[t] || '#000';
+            g.fillRect(px, py, TILE, TILE);
+            if (t === '#') { g.fillStyle = '#747474'; g.fillRect(px + 3, py + 3, TILE - 10, TILE - 12); }
+            else if (t === '~') { g.fillStyle = '#3f6fd6'; g.fillRect(px + 6, py + 10, 12, 2); g.fillRect(px + 16, py + 21, 10, 2); }
+            else if (t === '.' && (x * 7 + y * 13) % 5 === 0) { g.fillStyle = '#3d9140'; g.fillRect(px + 12, py + 14, 3, 6); }
+            return;
+        }
+        var ground = { 2: '#e8eef5', 3: '#e2c27d', 4: '#3b3330', 5: '#a3a3a3', 6: '#8d8d8d' }[W];
+        g.fillStyle = ground;
+        g.fillRect(px, py, TILE, TILE);
+        if (t === '.') {
+            if (W === 2) { g.fillStyle = '#ffffff'; if (h % 3 === 0) g.fillRect(px + h % 24 + 3, py + (h >> 3) % 24 + 3, 2, 2); }
+            else if (W === 3) { g.strokeStyle = '#d4ae62'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(px + 4, py + 12 + h % 8); g.quadraticCurveTo(px + 16, py + 6 + h % 8, px + 28, py + 12 + h % 8); g.stroke(); }
+            else if (W === 4) { g.fillStyle = '#4a403b'; g.fillRect(px + h % 26 + 2, py + (h >> 4) % 26 + 2, 3, 3); g.fillRect(px + (h >> 7) % 26 + 2, py + (h >> 2) % 26 + 2, 2, 2); }
+            else if (W === 5) { g.strokeStyle = '#8f8f8f'; g.lineWidth = 1; g.strokeRect(px + 0.5, py + 0.5, TILE - 1, TILE - 1); g.beginPath(); g.moveTo(px + 16, py); g.lineTo(px + 16, py + TILE); g.stroke(); }
+            else if (W === 6) { if (h % 4 === 0) { g.strokeStyle = '#7a7a7a'; g.lineWidth = 1.5; g.beginPath(); g.arc(px + 8 + h % 16, py + 8 + (h >> 5) % 16, 3 + h % 3, 0, Math.PI * 2); g.stroke(); } }
+        } else if (t === '=') {
+            if (W === 5) {                                 // a road: asphalt and a dashed line along it
+                g.fillStyle = '#3a3a3a'; g.fillRect(px, py, TILE, TILE);
+                var horiz = tileAt(x - 1, y) === '=' || tileAt(x + 1, y) === '=', vert = tileAt(x, y - 1) === '=' || tileAt(x, y + 1) === '=';
+                g.fillStyle = '#f2c94c';
+                if (horiz && !vert) { g.fillRect(px + 4, py + 15, 12, 2); }
+                else if (vert && !horiz) { g.fillRect(px + 15, py + 4, 2, 12); }
+            } else {
+                g.fillStyle = { 2: '#c9d3de', 3: '#c9a15e', 4: '#5a4a40', 6: '#7c7c7c' }[W]; g.fillRect(px, py, TILE, TILE);
+            }
+        } else if (t === '_') {                            // ice
+            g.fillStyle = '#9fd3ee'; g.fillRect(px, py, TILE, TILE);
+            g.strokeStyle = 'rgba(255,255,255,0.8)'; g.lineWidth = 2; g.beginPath();
+            g.moveTo(px + 5 + h % 6, py + 24); g.lineTo(px + 14 + h % 6, py + 15); g.moveTo(px + 16 + h % 5, py + 12); g.lineTo(px + 22 + h % 5, py + 6); g.stroke();
+        } else if (t === '~') {                            // water: an oasis, a fountain
+            g.fillStyle = W === 5 ? '#4fc3f7' : '#2a8fbf'; g.fillRect(px, py, TILE, TILE);
+            g.fillStyle = 'rgba(255,255,255,0.6)'; var o = (now / 120 + x * 5) % 18; g.fillRect(px + 4 + o, py + 10, 8, 2); g.fillRect(px + 20 - o / 2, py + 22, 7, 2);
+        } else if (t === '#') {
+            if (W === 5) {                                 // a building: roof and windows
+                var roofs = ['#6d4c41', '#546e7a', '#8d6e63', '#455a64'];
+                g.fillStyle = roofs[(Math.floor(x / 3) + Math.floor(y / 3)) % 4]; g.fillRect(px, py, TILE, TILE);
+                g.fillStyle = (h % 5 === 0) ? '#ffe082' : '#263238'; g.fillRect(px + 6, py + 6, 7, 7);
+                g.fillStyle = (h % 7 === 0) ? '#ffe082' : '#263238'; g.fillRect(px + 19, py + 6, 7, 7);
+                g.fillStyle = '#263238'; g.fillRect(px + 6, py + 19, 7, 7); g.fillRect(px + 19, py + 19, 7, 7);
+            } else {
+                var rock = { 2: ['#7b8794', '#f4f8fb'], 3: ['#b5763d', '#c98d55'], 4: ['#1e1b1a', '#2c2725'], 6: ['#5e5e5e', '#737373'] }[W];
+                g.fillStyle = rock[0]; g.fillRect(px + 1, py + 3, TILE - 2, TILE - 4);
+                g.fillStyle = rock[1]; g.fillRect(px + 4, py + 4, TILE - 12, W === 2 ? 6 : TILE - 14);
+                if (W === 4 && h % 2) { g.strokeStyle = '#ff5722'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(px + 8, py + 26); g.lineTo(px + 14, py + 18); g.lineTo(px + 12, py + 12); g.stroke(); }
+            }
+        } else if (t === 'T') {
+            if (W === 3) {                                 // a cactus
+                g.fillStyle = '#2e7d32'; g.fillRect(px + 13, py + 4, 7, 26); g.fillRect(px + 6, py + 12, 5, 4); g.fillRect(px + 6, py + 8, 4, 8); g.fillRect(px + 21, py + 15, 6, 4); g.fillRect(px + 23, py + 10, 4, 9);
+            } else if (W === 5) {                          // a park tree
+                g.fillStyle = '#4c8c3a'; g.fillRect(px, py, TILE, TILE);
+                g.fillStyle = '#2e6b26'; g.beginPath(); g.arc(px + 16, py + 15, 12, 0, Math.PI * 2); g.fill();
+                g.fillStyle = '#3d8b30'; g.beginPath(); g.arc(px + 13, py + 12, 6, 0, Math.PI * 2); g.fill();
+            } else {                                       // a pine, snow on it
+                g.fillStyle = '#5d4037'; g.fillRect(px + 14, py + 24, 4, 6);
+                g.fillStyle = '#1b5e20'; g.beginPath(); g.moveTo(px + 16, py + 2); g.lineTo(px + 28, py + 25); g.lineTo(px + 4, py + 25); g.fill();
+                g.fillStyle = '#ffffff'; g.beginPath(); g.moveTo(px + 16, py + 2); g.lineTo(px + 21, py + 11); g.lineTo(px + 11, py + 11); g.fill();
+            }
+        } else if (t === 'L') {                            // a lava river: always hot, darker and crusted, so the round's lava stands out
+            g.fillStyle = '#8a1c00'; g.fillRect(px, py, TILE, TILE);
+            var f = (now / 60 + y * 11) % TILE;
+            g.fillStyle = '#e65100'; g.fillRect(px, py + (f + 4) % TILE, TILE, 3); g.fillRect(px, py + (f + 19) % TILE, TILE, 2);
+            g.fillStyle = '#3e1000'; g.fillRect(px + h % 16, py + (h >> 3) % 18, 11, 7); g.fillRect(px + (h >> 5) % 18, py + (h >> 9) % 20 + 6, 8, 5);
+            g.fillStyle = 'rgba(255, 171, 0, ' + (0.5 + 0.4 * Math.sin(now / 300 + h)) + ')'; g.fillRect(px + (h >> 2) % 24 + 2, py + (h >> 6) % 24 + 2, 3, 3);
+        } else if (t === 'V') {                            // a volcano
+            var r = rumbleAt(x, y, now), sx = r ? Math.sin(now / 25) * 2.5 : 0;
+            g.fillStyle = '#5d4037'; g.beginPath(); g.moveTo(px - 2 + sx, py + 32); g.lineTo(px + 11 + sx, py + 3); g.lineTo(px + 21 + sx, py + 3); g.lineTo(px + 34 + sx, py + 32); g.fill();
+            g.fillStyle = '#3e2723'; g.beginPath(); g.moveTo(px + 16 + sx, py + 32); g.lineTo(px + 21 + sx, py + 3); g.lineTo(px + 34 + sx, py + 32); g.fill();
+            g.fillStyle = r ? 'hsl(' + (10 + 20 * Math.sin(now / 60)) + ', 100%, 55%)' : '#ff6d00'; g.fillRect(px + 11 + sx, py + 2, 10, 4);
+            g.fillStyle = '#ff6d00'; g.fillRect(px + 13 + sx, py + 6, 3, 7); g.fillRect(px + 18 + sx, py + 6, 2, 4);
+            if (r) {                                       // the warning: glowing, shaking, smoking
+                var k = 1 - (r.until - now) / (r.until - r.at);
+                g.fillStyle = 'rgba(255, 80, 0, ' + (0.25 + 0.3 * k) + ')'; g.fillRect(px - TILE * 2, py - TILE * 2, TILE * 5, TILE * 5);
+                for (var i = 0; i < 4; i++) {
+                    var sp = ((now / 600) + i / 4) % 1;
+                    g.fillStyle = 'rgba(90, 90, 90, ' + (0.7 * (1 - sp)) + ')';
+                    g.beginPath(); g.arc(px + 16 + Math.sin(i * 2 + now / 300) * 6, py + 4 - sp * 30, 4 + sp * 8, 0, Math.PI * 2); g.fill();
+                }
+            }
+        } else if (t === 'o') {                            // a snake's burrow
+            var rt = rattleAt(x, y, now), jx = rt ? Math.sin(now / 30) * 2 : 0;
+            g.fillStyle = '#5d4126'; g.beginPath(); g.ellipse(px + 16 + jx, py + 18, 11, 7, 0, 0, Math.PI * 2); g.fill();
+            g.fillStyle = '#1a1209'; g.beginPath(); g.ellipse(px + 16 + jx, py + 19, 8, 4.5, 0, 0, Math.PI * 2); g.fill();
+            if (rt) {
+                g.fillStyle = Math.floor(now / 150) % 2 ? '#ff1744' : '#ffea00';
+                g.font = 'bold 20px Arial, sans-serif'; g.textAlign = 'center'; g.fillText('!', px + 16, py + 8); g.textAlign = 'left';
+            }
+        } else if (t === 'O') {                            // a crater
+            g.fillStyle = '#6f6f6f'; g.beginPath(); g.arc(px + 16, py + 16, 14, 0, Math.PI * 2); g.fill();
+            g.fillStyle = '#4a4a4a'; g.beginPath(); g.arc(px + 17, py + 17, 10, 0, Math.PI * 2); g.fill();
+        }
+    }
+
+    function rumbleAt(x, y, now) { for (var i = 0; i < rumbles.length; i++) if (rumbles[i].x === x && rumbles[i].y === y && rumbles[i].until > now) return rumbles[i]; return null; }
+    function rattleAt(x, y, now) { for (var i = 0; i < rattles.length; i++) if (rattles[i].x === x && rattles[i].y === y && rattles[i].until > now) return rattles[i]; return null; }
+
+    // the moon: a black sky with stars and the Earth behind the top bar
+    function drawSpace(now) {
+        g.fillStyle = '#05060f'; g.fillRect(0, 0, 800, MAP_Y);
+        for (var i = 0; i < 40; i++) { g.fillStyle = 'rgba(255,255,255,' + (0.3 + 0.7 * ((i * 37) % 10) / 10) + ')'; g.fillRect((i * 97) % 800, (i * 53) % MAP_Y, 1.5, 1.5); }
+        g.fillStyle = '#1e88e5'; g.beginPath(); g.arc(372, 30, 15, 0, Math.PI * 2); g.fill();
+        g.fillStyle = '#43a047'; g.beginPath(); g.arc(366, 26, 6, 0, Math.PI * 2); g.fill(); g.beginPath(); g.arc(378, 35, 4, 0, Math.PI * 2); g.fill();
+    }
+
+    function npcSpeed(kind) { return kind === 'CAR' ? 4.2 : kind === 'SNAKE' ? 2.8 : 1.8; }
+
+    function drawNpcs(dt, now) {
+        Object.keys(npcs).forEach(function (id) {
+            var n = npcs[id];
+            glide(n, dt, npcSpeed(n.kind));
+            var px = n.dx * TILE, py = MAP_Y + n.dy * TILE, cx = px + 16, cy = py + 16;
+            var ang = { N: -Math.PI / 2, S: Math.PI / 2, E: 0, W: Math.PI }[n.dir] || 0;
+            g.save(); g.translate(cx, cy);
+            if (n.kind === 'CAR') {
+                g.rotate(ang);
+                g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(-14, -9, 30, 20);
+                g.fillStyle = CAR_COLORS[n.id % CAR_COLORS.length]; g.fillRect(-15, -10, 30, 20);
+                g.fillStyle = '#263238'; g.fillRect(2, -8, 7, 16); g.fillRect(-11, -8, 5, 16);
+                g.fillStyle = '#fff59d'; g.fillRect(13, -9, 3, 4); g.fillRect(13, 5, 3, 4);
+                g.fillStyle = '#b71c1c'; g.fillRect(-16, -9, 2, 4); g.fillRect(-16, 5, 2, 4);
+            } else if (n.kind === 'SNAKE') {
+                g.rotate(ang);
+                g.strokeStyle = '#558b2f'; g.lineWidth = 6; g.lineCap = 'round'; g.beginPath();
+                for (var i = 0; i <= 10; i++) { var sx = -14 + i * 2.6, sy = Math.sin(i * 0.9 - now / 90) * 4; if (i === 0) g.moveTo(sx, sy); else g.lineTo(sx, sy); }
+                g.stroke();
+                g.fillStyle = '#33691e'; g.beginPath(); g.ellipse(13, 0, 6, 4.5, 0, 0, Math.PI * 2); g.fill();
+                g.fillStyle = '#ffeb3b'; g.fillRect(14, -3, 2, 2); g.fillRect(14, 1, 2, 2);
+                if (Math.floor(now / 200) % 2) { g.strokeStyle = '#e53935'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(18, 0); g.lineTo(23, 0); g.lineTo(25, -2); g.moveTo(23, 0); g.lineTo(25, 2); g.stroke(); }
+                g.lineCap = 'butt';
+            } else {                                       // an alien: green, big black eyes, glowing when it aims
+                var aiming = aims.some(function (a) { return a.x === n.x && a.y === n.y && a.until > now; });
+                if (aiming) { g.fillStyle = 'rgba(255, 30, 30, ' + (0.3 + 0.3 * Math.sin(now / 50)) + ')'; g.beginPath(); g.arc(0, 0, 17, 0, Math.PI * 2); g.fill(); }
+                g.strokeStyle = '#76ff03'; g.lineWidth = 2; g.beginPath(); g.moveTo(-5, -10); g.lineTo(-9, -16); g.moveTo(5, -10); g.lineTo(9, -16); g.stroke();
+                g.fillStyle = '#ff1744'; g.beginPath(); g.arc(-9, -16, 2, 0, Math.PI * 2); g.arc(9, -16, 2, 0, Math.PI * 2); g.fill();
+                g.fillStyle = '#64dd17'; g.beginPath(); g.ellipse(0, -3, 10, 9, 0, 0, Math.PI * 2); g.fill();
+                g.fillRect(-6, 4, 12, 9);
+                g.fillStyle = '#000'; g.beginPath(); g.ellipse(-4, -4, 3.5, 5, -0.4, 0, Math.PI * 2); g.ellipse(4, -4, 3.5, 5, 0.4, 0, Math.PI * 2); g.fill();
+                g.fillStyle = '#9e9e9e'; g.fillRect(6, 6, 9, 3);   // the blaster
+            }
+            g.restore();
+        });
+    }
+
+    // an alien taking aim: a dashed red line down its row or column, then the beam
+    function drawLasers(now) {
+        aims = aims.filter(function (a) { return a.until > now - 100; });
+        zaps = zaps.filter(function (z) { return z.until > now; });
+        aims.forEach(function (a) {
+            var v = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] }[a.dir];
+            g.strokeStyle = 'rgba(255, 23, 68, ' + (0.4 + 0.4 * Math.sin(now / 60)) + ')'; g.lineWidth = 3; g.setLineDash([8, 6]);
+            g.beginPath(); g.moveTo(a.x * TILE + 16, MAP_Y + a.y * TILE + 16); g.lineTo((a.x + v[0] * a.len) * TILE + 16, MAP_Y + (a.y + v[1] * a.len) * TILE + 16); g.stroke();
+            g.setLineDash([]);
+        });
+        zaps.forEach(function (z) {
+            var v = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] }[z.dir], k = (z.until - now) / 350;
+            var x0 = z.x * TILE + 16, y0 = MAP_Y + z.y * TILE + 16, x1 = (z.x + v[0] * (z.len + 0.5)) * TILE + 16, y1 = MAP_Y + (z.y + v[1] * (z.len + 0.5)) * TILE + 16;
+            g.strokeStyle = 'rgba(255, 23, 68, ' + k + ')'; g.lineWidth = 12; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+            g.strokeStyle = 'rgba(255, 255, 255, ' + k + ')'; g.lineWidth = 4; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+        });
+    }
+
+    // alone between games: pick a world
+    var pickCards = [];
+    function drawPicker(now) {
+        var bx = 70, by = MAP_Y + 34, bw = 660, bh = 380;
+        g.fillStyle = 'rgba(0, 0, 0, 0.82)'; g.fillRect(bx, by, bw, bh);
+        g.strokeStyle = '#ff5a1f'; g.lineWidth = 3; g.strokeRect(bx, by, bw, bh);
+        g.textAlign = 'center'; g.fillStyle = '#ffd27a';
+        fitText('Pick a world', 400, by + 44, touch ? 36 : 30, 600, 'bold');
+        g.fillStyle = '#9a9a9a';
+        fitText(touch ? 'Tap one to play it.' : 'Click one, or press 1 to 6.', 400, by + 72, touch ? 20 : 15, 600);
+        pickCards = [];
+        for (var i = 0; i < 6; i++) {
+            var cx = bx + 30 + (i % 3) * 205, cy = by + 96 + Math.floor(i / 3) * 135, cw = 190, ch = 120;
+            pickCards.push({ x: cx, y: cy, w: cw, h: ch, n: i + 1 });
+            var sel = worldN === i + 1;
+            g.fillStyle = WORLDS[i].sky; g.fillRect(cx, cy, cw, ch);
+            drawPreview(i + 1, cx, cy, cw, now);
+            g.fillStyle = 'rgba(0,0,0,0.62)'; g.fillRect(cx, cy + ch - 46, cw, 46);
+            g.strokeStyle = sel ? '#ffd27a' : '#555'; g.lineWidth = sel ? 3 : 1.5; g.strokeRect(cx, cy, cw, ch);
+            g.fillStyle = 'white'; fitText((i + 1) + '. ' + WORLDS[i].name, cx + cw / 2, cy + ch - 26, touch ? 22 : 18, cw - 10, 'bold');
+            g.fillStyle = '#cfcfcf'; fitText(WORLDS[i].blurb, cx + cw / 2, cy + ch - 8, touch ? 16 : 13, cw - 10);
+        }
+        g.textAlign = 'left';
+    }
+
+    // a little picture of each world for its card
+    function drawPreview(n, cx, cy, cw, now) {
+        var saveW = worldN; worldN = n;
+        var sample = { 1: '..~~=..#', 2: '.._T..__', 3: '..T.o.=.', 4: '..LV..#.', 5: '.==#.T..', 6: '..O.#...' }[n];
+        g.save(); g.beginPath(); g.rect(cx, cy, cw, 74); g.clip();
+        for (var i = 0; i < sample.length; i++) {
+            var t = sample.charAt(i), tx = cx + 4 + (i % 6) * 31, ty = cy + 4 + Math.floor(i / 6) * 34;
+            if (n === 5 && t === '=') { g.fillStyle = '#3a3a3a'; g.fillRect(tx, ty, TILE, TILE); }
+            else drawTile(t, 100 + i, 100, tx, ty, now);
+        }
+        for (i = sample.length; i < 12; i++) drawTile('.', 100 + i, 101, cx + 4 + (i % 6) * 31, cy + 4 + Math.floor(i / 6) * 34, now);
+        g.restore();
+        worldN = saveW;
+    }
+
+    function glide(p, dt, speed) {
+        var stepLen = dt * speed;
+        ['x', 'y'].forEach(function (a) {
+            var d = p[a] - p['d' + a];
+            if (Math.abs(d) > 2 || Math.abs(d) <= stepLen) p['d' + a] = p[a];
+            else p['d' + a] += d > 0 ? stepLen : -stepLen;
+        });
+    }
+
     function lavaPacket(type, w, body) {
         if (type === 'PHASE') {
             lava.phase = w[0]; lava.round = parseInt(w[1], 10) || 0;
@@ -195,7 +446,7 @@
         } else if (type === 'ALIVE') {
             var was = aliveMap[w[0]];
             aliveMap[w[0]] = w[1] === '1';
-            if (w[0] === me && was && w[1] === '0' && inGame()) diedAt = Date.now();
+            if (w[0] === me && was && w[1] === '0' && inGame()) { diedAt = Date.now(); deathCause = w[2] || 'LAVA'; }
         } else if (type === 'OVER') {
             var parts = body.split('|');
             over = { headline: parts[0] || '', record: parts[1] || '', newRecord: parts[2] === '1', at: Date.now() };
@@ -218,6 +469,7 @@
     function status() {
         var mine = aliveMap[me];
         switch (lava.phase) {
+            case 'PICK': return { t: 'Pick a world', c: '#ffd27a' };
             case 'LOBBY': return { t: 'Next game in ' + secsLeft() + '...', c: '#ffd27a' };
             case 'READY': return { t: mine ? 'Watch the floor...' : 'Spectating', c: mine ? '#ffffff' : '#9a9a9a' };
             case 'BUBBLE': return { t: mine ? 'Remember the bubbling tiles!' : 'Spectating', c: mine ? '#ffb347' : '#9a9a9a' };
@@ -233,6 +485,7 @@
         // top bar: the game on the left, you on the right
         g.fillStyle = '#111';
         g.fillRect(0, 0, 800, MAP_Y);
+        if (worldN === 6) drawSpace(now);
         var mine = players[me];
         g.textAlign = 'left';
         g.fillStyle = '#ff5a1f';
@@ -242,7 +495,8 @@
         fitText(st.t, 14, touch ? 53 : 47, touch ? 24 : 16, 400, 'bold');
         g.textAlign = 'right';
         g.fillStyle = 'white';
-        var info = inGame() || lava.phase === 'OVER' ? 'Round ' + lava.round + '   ' + lava.alive + '/' + lava.playing + ' alive' : Object.keys(players).length + ' online';
+        var wn = WORLDS[worldN - 1].name;
+        var info = inGame() || lava.phase === 'OVER' ? wn + '   Round ' + lava.round + '   ' + lava.alive + '/' + lava.playing + ' alive' : wn + '   ' + Object.keys(players).length + ' online';
         fitText(info, 685, touch ? 27 : 24, touch ? 22 : 15, 300);
         g.fillStyle = '#9a9a9a';
         if (mine) fitText(mine.name + '  (' + mine.x + ', ' + mine.y + ')', 685, touch ? 53 : 47, touch ? 20 : 13, 300);
@@ -253,15 +507,17 @@
             for (var y = 0; y < mapH; y++) {
                 for (var x = 0; x < mapW; x++) {
                     var t = map.charAt(y * mapW + x), px = x * TILE, py = MAP_Y + y * TILE, key = x + ',' + y;
-                    g.fillStyle = COLORS[t] || '#000';
-                    g.fillRect(px, py, TILE, TILE);
-                    if (t === '#') { g.fillStyle = '#747474'; g.fillRect(px + 3, py + 3, TILE - 10, TILE - 12); }
-                    else if (t === '~') { g.fillStyle = '#3f6fd6'; g.fillRect(px + 6, py + 10, 12, 2); g.fillRect(px + 16, py + 21, 10, 2); }
-                    else if (t === '.' && (x * 7 + y * 13) % 5 === 0) { g.fillStyle = '#3d9140'; g.fillRect(px + 12, py + 14, 3, 6); }
-                    if (burning[key]) drawLava(px, py, x, y, now);
+                    drawTile(t, x, y, px, py, now);
+                    if (burning[key] || hotSet[key]) drawLava(px, py, x, y, now);
                     else if (bubbling[key]) drawBubbles(px, py, x, y, now);
                 }
             }
+            // the volcano's warning glow spills over its neighbours: draw volcanoes again on top
+            rumbles = rumbles.filter(function (r) { return r.until > now; });
+            rattles = rattles.filter(function (r) { return r.until > now; });
+            rumbles.forEach(function (r) { drawTile('V', r.x, r.y, r.x * TILE, MAP_Y + r.y * TILE, now); });
+            drawLasers(now);
+            drawNpcs(dt, now);
         }
 
         // players: the dead and the spectators are ghosts; you're drawn last, on top
@@ -269,7 +525,7 @@
         g.textAlign = 'center';
         Object.keys(players).sort(function (a, b) { return (a === me) - (b === me); }).forEach(function (id) {
             var p = players[id];
-            approach(p, dt);
+            glide(p, dt, Math.max(4.4, 1000 / stepMs) * 1.1 + (worldN === 2 ? 3 : 0));
             var px = p.dx * TILE, py = MAP_Y + p.dy * TILE;
             g.globalAlpha = (inGame() || lava.phase === 'OVER') && !aliveMap[id] ? 0.35 : 1;
             if (alien.naturalWidth) g.drawImage(alien, px, py, TILE, TILE);
@@ -289,11 +545,12 @@
             g.fillRect(0, MAP_Y, 800, CHAT_Y - MAP_Y);
             g.textAlign = 'center';
             g.fillStyle = 'rgba(255, 255, 255, ' + a + ')';
-            fitText('YOU FELL IN THE LAVA', 400, 300, touch ? 58 : 44, 760, 'bold');
+            fitText(CAUSES[deathCause] || 'YOU FELL IN THE LAVA', 400, 300, touch ? 58 : 44, 760, 'bold');
             g.textAlign = 'left';
         }
 
         if (over && lava.phase === 'OVER') drawOver(dt, now);
+        if (lava.phase === 'PICK') drawPicker(now);
 
         // chat
         g.fillStyle = '#0b0b0b';
@@ -321,15 +578,16 @@
             var bx = px + 5 + ((i * 13 + x * 5 + y * 3) % 22), by = py + TILE - 5 - phase * (TILE - 12);
             var r = 2 + 3 * phase, a = phase < 0.85 ? 0.9 : (1 - phase) / 0.15 * 0.9;
             if (phase > 0.85) r += (phase - 0.85) * 20;    // the pop
-            g.fillStyle = 'rgba(255, 255, 255, ' + (0.25 * a) + ')';
-            g.strokeStyle = 'rgba(255, 255, 255, ' + a + ')';
+            var bc = worldN === 2 ? '38, 50, 56' : '255, 255, 255';      // white bubbles vanish on snow
+            g.fillStyle = 'rgba(' + bc + ', ' + (0.25 * a) + ')';
+            g.strokeStyle = 'rgba(' + bc + ', ' + a + ')';
             g.lineWidth = 1.5;
             g.beginPath();
             g.arc(bx, by, r, 0, Math.PI * 2);
             g.fill();
             g.stroke();
             if (phase < 0.85) {
-                g.fillStyle = 'rgba(255, 255, 255, ' + a + ')';
+                g.fillStyle = 'rgba(' + bc + ', ' + a + ')';
                 g.fillRect(bx - r * 0.5, by - r * 0.6, 1.5, 1.5);
             }
         }
@@ -405,6 +663,41 @@
         });
     }
 
+    // two boxes, labelled; the one you're typing in is lit up
+    function drawLogin() {
+        g.fillStyle = 'white';
+        g.font = 'bold 30px Arial, sans-serif';
+        g.fillText('Log in', BOX_X, 84);
+        g.font = (touch ? 17 : 14) + 'px Dialog, Arial, sans-serif';
+        g.fillStyle = '#8a8a8a';
+        fitText('A name nobody has used becomes a new account.', BOX_X, 108, touch ? 17 : 14, 520);
+        if (screen === 4) {
+            g.fillStyle = '#ff5252';
+            fitText(rejectReason === 'Invalid password.' ? 'Wrong password for that username. Try again.' : rejectReason, BOX_X, 132, touch ? 17 : 14, 520);
+        }
+        loginBox('Username', buildText[0], USER_Y, textField === 0);
+        loginBox('Password', '*'.repeat(buildText[1].length), PASS_Y, textField === 1);
+        g.fillStyle = '#8a8a8a';
+        g.textAlign = 'center';
+        fitText(touch ? 'Tap a box to type in it.' : 'Click a box to type in it. Enter goes to the next one, then logs you in.', 400, 400, touch ? 17 : 13, 700);
+        g.textAlign = 'left';
+    }
+
+    function loginBox(label, text, y, active) {
+        g.font = 'bold ' + (touch ? 16 : 13) + 'px Dialog, Arial, sans-serif';
+        g.fillStyle = active ? '#ffd27a' : '#8a8a8a';
+        g.fillText(label, BOX_X, y - 8);
+        g.fillStyle = active ? '#262217' : '#1a1a1a';
+        g.fillRect(BOX_X, y, BOX_W, BOX_H);
+        g.strokeStyle = active ? '#ffd27a' : '#555';
+        g.lineWidth = active ? 3 : 1.5;
+        g.strokeRect(BOX_X, y, BOX_W, BOX_H);
+        g.fillStyle = 'white';
+        g.font = '22px Dialog, Arial, sans-serif';
+        var caret = active && Math.floor(Date.now() / 500) % 2 === 0 ? '|' : '';
+        g.fillText(text + caret, BOX_X + 12, y + 30);
+    }
+
     var last = performance.now();
     function render(now) {
         var dt = Math.min(0.1, (now - last) / 1000);
@@ -413,16 +706,10 @@
         g.fillRect(0, 0, 800, 600);
         if (screen === 'game') {
             renderGame(dt);
-            if (held && Date.now() - lastStep >= 125) step(held);
+            if (held && Date.now() - lastStep >= stepMs + 15) step(held);
         } else {
             g.font = 'italic 24px Georgia, "Times New Roman", serif';
-            if (screen === 1 || screen === 4) {
-                g.fillStyle = 'red';
-                g.fillText(screen === 4 ? (rejectReason === 'Invalid password.' ? 'Invalid username/password. Please try again.' : rejectReason) : 'Please enter username and password.', 50, 50);
-                var caret = Math.floor(Date.now() / 500) % 2 ? '' : '|';
-                g.fillText(buildText[0] + (textField === 0 ? caret : ''), 50, 80);
-                g.fillText('*'.repeat(buildText[1].length) + (textField === 1 ? caret : ''), 50, 110);
-            } else if (screen === 3) {
+            if (screen === 1 || screen === 4) drawLogin(); else if (screen === 3) {
                 g.fillStyle = 'cyan';
                 g.fillText('LOADING! Please wait...', 100, 250);
             } else if (!connected) {
@@ -451,6 +738,9 @@
                 loading();
             }
         } else if (id === LOGIN_CANCEL) { rejectReason = ''; mainMenu(); }
+        else if (id === GUEST) {
+            if (serverID >= 0) { rejectReason = ''; send('GUEST', ''); loading(); }
+        }
         else if (id === LOGOUT) {
             // the server has no "log out" packet: disconnect, and a new connection shows the login screen again
             rejectReason = '';
@@ -468,7 +758,15 @@
             var b = buttons[i];
             if (b.visible && x >= b.x && x <= b.x + 100 && y >= b.y && y <= b.y + 60) { kbd.blur(); click(i); return; }
         }
-        if (listeningForText && y > 55 && y < 125) typeInto(y < 90 ? 0 : 1);   // tap the username or password line
+        if (screen === 'game' && lava.phase === 'PICK') {
+            for (i = 0; i < pickCards.length; i++) {
+                var c = pickCards[i];
+                if (x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h) { send('PICK', '' + c.n); return; }
+            }
+        }
+        var inBox = x >= BOX_X && x <= BOX_X + BOX_W;
+        if (listeningForText && inBox && y >= USER_Y - 24 && y <= USER_Y + BOX_H) typeInto(0);          // click a box to type in it
+        else if (listeningForText && inBox && y >= PASS_Y - 24 && y <= PASS_Y + BOX_H) typeInto(1);
         else if (listeningForText && touch) typeInto(textField);
         else if (screen === 'game' && y > CHAT_Y) startChat();
     });
@@ -557,15 +855,17 @@
                 return;
             }
             if (key === 'Enter') { startChat(); e.preventDefault(); return; }
+            if (lava.phase === 'PICK' && /^[1-6]$/.test(key)) { send('PICK', key); e.preventDefault(); return; }
             var dir = DIRS[key.toLowerCase()];
             if (dir) {
                 e.preventDefault();
-                if (held !== dir) { held = dir; if (Date.now() - lastStep >= 110) step(dir); }
+                if (held !== dir) { held = dir; if (Date.now() - lastStep >= stepMs) step(dir); }
             }
             return;
         }
         if (!listeningForText) return;
-        if (key === 'Enter' || key === 'Tab') { textField = 1 - textField; e.preventDefault(); }
+        if (key === 'Enter' && textField === 1 && buildText[0] && buildText[1]) { click(LOGIN_ENTER); e.preventDefault(); }   // Enter from the password logs in
+        else if (key === 'Enter' || key === 'Tab') { textField = 1 - textField; e.preventDefault(); }
         else if (key === 'Backspace') { buildText[textField] = buildText[textField].slice(0, -1); e.preventDefault(); }
         else if (key.length === 1) { typed(key); if (key === ' ') e.preventDefault(); }
     });
@@ -588,7 +888,7 @@
         Array.prototype.forEach.call(dpad.querySelectorAll('[data-dir]'), function (b) { b.classList.toggle('on', b.getAttribute('data-dir') === dir); });
         if (dir === held) return;
         held = dir;
-        if (dir && Date.now() - lastStep >= 110) step(dir);
+        if (dir && Date.now() - lastStep >= stepMs) step(dir);
     }
     dpad.addEventListener('touchstart', function (e) { e.preventDefault(); var t = e.touches[0]; padSet(padDir(t.clientX, t.clientY)); }, { passive: false });
     dpad.addEventListener('touchmove', function (e) { e.preventDefault(); var t = e.touches[0]; padSet(padDir(t.clientX, t.clientY)); }, { passive: false });

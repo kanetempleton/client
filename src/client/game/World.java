@@ -1,5 +1,7 @@
 /*
-    What the client knows about the world: the map, the players on it, and chat.
+    What the client knows about the world: the map, the players on it, and chat,
+    the game (THE FLOOR IS LAVA), and which of the six worlds it is, with its
+    cars, snakes, volcanoes and aliens.
     Written by Kane Templeton, 2026
 
     Packets fill this in on the network thread and the game screen draws it on
@@ -44,6 +46,119 @@ public class World {
     private static final HashMap<Integer, Boolean> aliveMap = new HashMap<>();
     private static String[] over;          // {headline, record, "1" if you set the world record}
     private static long overAt, diedAt;
+    private static String deathCause = "LAVA";
+
+    // the six worlds and what lives in them (the server's Worlds.java and Hazards.java)
+    public static final String[] WORLD_NAMES = {"Meadow", "Winter", "Desert", "Volcano", "City", "Moon"};
+    public static final String[] WORLD_BLURBS = {"Just the floor.", "Ice: you slide.", "Snakes bite.", "Eruptions, lava rivers.", "Cars shove you.", "Slow. Aliens."};
+    private static int worldN = 1;
+    private static long stepMs = 110;
+
+    /** a car, a snake or an alien. dx, dy are where it is drawn, gliding toward x, y. */
+    public static class Npc {
+        public final int id;
+        public String kind, dir;
+        public int x, y;
+        public double dx, dy;
+
+        Npc(int id, String kind, int x, int y) {
+            this.id = id;
+            this.kind = kind;
+            this.x = x;
+            this.y = y;
+            dx = x;
+            dy = y;
+        }
+    }
+
+    /** a volcano about to erupt, a burrow about to let out a snake, an alien aiming or firing */
+    public static class Fx {
+        public final String kind, dir;
+        public final int x, y, len;
+        public final long at, until;
+
+        Fx(String kind, int x, int y, String dir, int len, long ms) {
+            this.kind = kind;
+            this.x = x;
+            this.y = y;
+            this.dir = dir;
+            this.len = len;
+            at = System.currentTimeMillis();
+            until = at + ms;
+        }
+    }
+
+    private static final HashMap<Integer, Npc> npcs = new HashMap<>();
+    private static final ArrayList<Fx> effects = new ArrayList<>();
+    private static java.util.HashSet<String> hot = new java.util.HashSet<>();
+
+    public static synchronized void setWorld(int n, long step) {
+        worldN = n;
+        stepMs = step;
+        npcs.clear();
+        effects.clear();
+        hot.clear();
+    }
+
+    public static synchronized int worldN() { return worldN; }
+    public static synchronized long stepMs() { return stepMs; }
+
+    public static synchronized void npc(int id, String kind, int x, int y, String dir) {
+        Npc n = npcs.get(id);
+        if (n == null)
+            npcs.put(id, n = new Npc(id, kind, x, y));
+        n.x = x;
+        n.y = y;
+        n.dir = dir;
+    }
+
+    public static synchronized void npcGone(int id) { npcs.remove(id); }
+    public static synchronized List<Npc> npcs() { return new ArrayList<>(npcs.values()); }
+
+    /** "RUMBLE x y ms", "RATTLE x y ms", "AIM x y dir len ms", "ZAP x y dir len" */
+    public static synchronized void fx(String[] m) {
+        int x = Integer.parseInt(m[1]), y = Integer.parseInt(m[2]);
+        switch (m[0]) {
+            case "RUMBLE":
+            case "RATTLE":
+                effects.add(new Fx(m[0], x, y, "", 0, Long.parseLong(m[3])));
+                break;
+            case "AIM":
+                effects.add(new Fx(m[0], x, y, m[3], Integer.parseInt(m[4]), Long.parseLong(m[5])));
+                break;
+            case "ZAP":
+                effects.removeIf(f -> f.kind.equals("AIM") && f.x == x && f.y == y);
+                effects.add(new Fx(m[0], x, y, m[3], Integer.parseInt(m[4]), 350));
+                break;
+            default:
+        }
+    }
+
+    /** the effects still showing */
+    public static synchronized List<Fx> effects() {
+        long now = System.currentTimeMillis();
+        effects.removeIf(f -> f.until < now - 100);
+        return new ArrayList<>(effects);
+    }
+
+    public static synchronized Fx effectAt(String kind, int x, int y) {
+        long now = System.currentTimeMillis();
+        for (Fx f : effects)
+            if (f.kind.equals(kind) && f.x == x && f.y == y && f.until > now)
+                return f;
+        return null;
+    }
+
+    public static synchronized void setHot(String list) {
+        hot = new java.util.HashSet<>();
+        if (!list.equals("NONE"))
+            for (String xy : list.split(";"))
+                if (!xy.isEmpty())
+                    hot.add(xy);
+    }
+
+    public static synchronized boolean hot(int x, int y) { return hot.contains(x + "," + y); }
+    public static synchronized String deathCause() { return deathCause; }
 
     public static synchronized void setPhase(String p, int r, long ms, int a, int n) {
         phase = p;
@@ -65,11 +180,13 @@ public class World {
         lava = kind.equals("LAVA") ? s : new java.util.HashSet<String>();
     }
 
-    public static synchronized void setAlive(int id, boolean a) {
+    public static synchronized void setAlive(int id, boolean a, String cause) {
         Boolean was = aliveMap.get(id);
         aliveMap.put(id, a);
-        if (id == me && was != null && was && !a && inGame())
+        if (id == me && was != null && was && !a && inGame()) {
             diedAt = System.currentTimeMillis();
+            deathCause = cause == null ? "LAVA" : cause;
+        }
     }
 
     public static synchronized void setOver(String text) {
@@ -165,5 +282,10 @@ public class World {
         aliveMap.clear();
         over = null;
         diedAt = 0;
+        worldN = 1;
+        stepMs = 110;
+        npcs.clear();
+        effects.clear();
+        hot.clear();
     }
 }

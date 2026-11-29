@@ -32,7 +32,7 @@ public class PacketHandler {
             ((Login)Main.gameClient.state).acceptLogin();
         }
         else if (type.equals(Packet.LOGIN_REJECT)) {
-            ((Login)Main.gameClient.state).invalidLogin();
+            ((Login)Main.gameClient.state).invalidLogin(data);
         }
         else if (type.equals(Packet.YOU)) {
             World.setMe(Integer.parseInt(data.trim()));
@@ -61,9 +61,26 @@ public class PacketHandler {
             String[] m = data.split(" ", 2);
             World.setTiles(m[0], m.length > 1 ? m[1] : "");
         }
-        else if (type.equals(Packet.ALIVE)) {         // "<player id> 1|0"
+        else if (type.equals(Packet.ALIVE)) {         // "<player id> 1|0 [cause]"
             String[] m = data.split(" ");
-            World.setAlive(Integer.parseInt(m[0]), m[1].equals("1"));
+            World.setAlive(Integer.parseInt(m[0]), m[1].equals("1"), m.length > 2 ? m[2] : null);
+        }
+        else if (type.equals(Packet.WORLD)) {         // "<1-6> <name> <step ms>"
+            String[] m = data.split(" ");
+            World.setWorld(Integer.parseInt(m[0]), Long.parseLong(m[2]));
+        }
+        else if (type.equals(Packet.NPC)) {           // "<npc id> <kind> <x> <y> <dir>" or "<npc id> GONE"
+            String[] m = data.split(" ");
+            if (m[1].equals("GONE"))
+                World.npcGone(Integer.parseInt(m[0]));
+            else
+                World.npc(Integer.parseInt(m[0]), m[1], Integer.parseInt(m[2]), Integer.parseInt(m[3]), m[4]);
+        }
+        else if (type.equals(Packet.FX)) {
+            World.fx(data.split(" "));
+        }
+        else if (type.equals(Packet.HOT)) {
+            World.setHot(data.trim());
         }
         else if (type.equals(Packet.OVER)) {          // "<headline>|<record>|<1 if you set the world record>"
             World.setOver(data);

@@ -41,6 +41,7 @@ public class ButtonHandler {
     public static final int LOGIN_ENTER = 1;
     public static final int LOGIN_CANCEL = 2;
     public static final int LOGOUT = 3;
+    public static final int GUEST = 4;   // play without an account (2026)
     
     
     /** initButtons()
@@ -52,11 +53,14 @@ public class ButtonHandler {
         
         //login state buttons
         put(new Button(LOGIN,Assets.loginButton),350, 250);
-        put(new Button(LOGIN_ENTER,Assets.loginEnter),250, 250);
-        put(new Button(LOGIN_CANCEL,Assets.loginCancel),450, 250);
+        put(new Button(LOGIN_ENTER,Assets.loginEnter),290, 310);   // under the two boxes (2026)
+        put(new Button(LOGIN_CANCEL,Assets.loginCancel),410, 310);
         
         //game state buttons
         put(new Button(LOGOUT,Assets.logout),700,0);
+
+        //added in 2026 (buttons are found by the order they are put in, so new ones go last)
+        put(new Button(GUEST,Assets.guest),350, 318);
         
     }
     
@@ -82,6 +86,10 @@ public class ButtonHandler {
                     Main.serverClient.outputHandler.sendMessage(Packet.LOGIN, usr+";;"+pas);
                     ((Login)Main.gameClient.state).loading();
                 }
+                break;
+            case GUEST: //play without an account (2026)
+                Main.serverClient.outputHandler.sendMessage(Packet.GUEST, "");
+                ((Login)Main.gameClient.state).loading();
                 break;
             case LOGIN_CANCEL: //return to main screen
                 ((Login)Main.gameClient.state).returnToMain();

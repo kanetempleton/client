@@ -50,6 +50,12 @@ public class MouseManager implements MouseListener, MouseMotionListener  {
         mouseB = me.getButton();
         //System.out.println("Mouse clicked at: "+mouseClickX+","+mouseClickY);
         System.out.println("Mouse clicked at: "+mouseX+","+mouseY);
+        // the screen first (2026: picking a world, clicking a login box), then the buttons,
+        // so a button that changes the screen doesn't also click whatever is under it on the next one
+        if (Main.gameClient.state instanceof client.game.state.Game)
+            ((client.game.state.Game) Main.gameClient.state).click(mouseX, mouseY);
+        else if (Main.gameClient.state instanceof client.game.state.Login)
+            ((client.game.state.Login) Main.gameClient.state).click(mouseX, mouseY);
         Main.gameClient.buttonHandler.click(mouseX, mouseY);
         shown = false;
     } //wtf why was i not using this for clicks the entire time

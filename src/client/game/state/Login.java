@@ -54,23 +54,27 @@ public class Login extends ClientState {
             String s = "Survive as many rounds as you can. Last one standing wins.";
             g.drawString(s, 400 - g.getFontMetrics().stringWidth(s) / 2, 450);
         }
-        if (state==1 || state==4) {
-            g.setColor(Color.red);
-            Font F = new Font(Font.SERIF,2,24);
-            g.setFont(F);
-            if (state==4)
-                g.drawString("Invalid username/password. Please try again.", 50, 50);
-            else
-                g.drawString("Please enter username and password.", 50, 50);
-            if (Main.gameClient.state.buildText[0].length()>0) //render username as it is typed
-                g.drawString(Main.gameClient.state.buildText[0], 50, 80); 
-            if (Main.gameClient.state.buildText[1].length()>0) { //render password as it is typed
-                String x = "";
-                for (int i=0; i<Main.gameClient.state.buildText[1].length(); i++)
-                    x+="*";
-                g.drawString(x, 50, 110);
+        if (state==1 || state==4) { // two boxes, labelled; the one you're typing in is lit up (2026)
+            java.awt.Graphics2D g2 = (java.awt.Graphics2D) g;
+            g2.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING, java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            g.setColor(Color.white);
+            g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 30));
+            g.drawString("Log in", BOX_X, 84);
+            g.setFont(new Font(Font.DIALOG, Font.PLAIN, 14));
+            g.setColor(Color.gray);
+            g.drawString("A name nobody has used becomes a new account.", BOX_X, 108);
+            if (state==4) {
+                g.setColor(new Color(0xff5252));
+                g.drawString(reason == null || reason.equals("Invalid password.") ? "Wrong password for that username. Try again." : reason, BOX_X, 132);
             }
-
+            String stars = "";
+            for (int i=0; i<Main.gameClient.state.buildText[1].length(); i++)
+                stars+="*";
+            box(g, "Username", Main.gameClient.state.buildText[0], USER_Y, Main.gameClient.state.currentTextField()==0);
+            box(g, "Password", stars, PASS_Y, Main.gameClient.state.currentTextField()==1);
+            g.setFont(new Font(Font.DIALOG, Font.PLAIN, 13));
+            g.setColor(Color.gray);
+            g.drawString("Click a box to type in it. Enter goes to the next one, then logs you in.", BOX_X - 50, 400);
         }
         if (state==3) {
             g.setColor(Color.cyan);
@@ -83,7 +87,37 @@ public class Login extends ClientState {
 
     
     public int[] buttons_to_activate() {
-        return new int[] {ButtonHandler.LOGIN};
+        return new int[] {ButtonHandler.LOGIN, ButtonHandler.GUEST};
+    }
+
+    // the login boxes (2026)
+    public static final int BOX_X = 250, BOX_W = 300, BOX_H = 44, USER_Y = 168, PASS_Y = 248;
+    public String reason;   // why the server said no
+
+    private void box(Graphics g, String label, String text, int y, boolean active) {
+        g.setFont(new Font(Font.DIALOG, Font.BOLD, 13));
+        g.setColor(active ? new Color(0xffd27a) : Color.gray);
+        g.drawString(label, BOX_X, y - 8);
+        g.setColor(active ? new Color(0x262217) : new Color(0x1a1a1a));
+        g.fillRect(BOX_X, y, BOX_W, BOX_H);
+        ((java.awt.Graphics2D) g).setStroke(new java.awt.BasicStroke(active ? 3 : 1.5f));
+        g.setColor(active ? new Color(0xffd27a) : new Color(0x555555));
+        g.drawRect(BOX_X, y, BOX_W, BOX_H);
+        ((java.awt.Graphics2D) g).setStroke(new java.awt.BasicStroke(1));
+        g.setFont(new Font(Font.DIALOG, Font.PLAIN, 22));
+        g.setColor(Color.white);
+        String caret = active && (System.currentTimeMillis() / 500) % 2 == 0 ? "|" : "";
+        g.drawString(text + caret, BOX_X + 12, y + 30);
+    }
+
+    /* click(x, y): clicking a box puts the cursor in it */
+    public void click(int x, int y) {
+        if (state != 1 && state != 4)
+            return;
+        if (x >= BOX_X && x <= BOX_X + BOX_W && y >= USER_Y - 24 && y <= USER_Y + BOX_H)
+            Main.gameClient.state.switchTextField(0);
+        else if (x >= BOX_X && x <= BOX_X + BOX_W && y >= PASS_Y - 24 && y <= PASS_Y + BOX_H)
+            Main.gameClient.state.switchTextField(1);
     }
     
     /*
@@ -102,7 +136,10 @@ public class Login extends ClientState {
         if (rejected)
             state=4;
         listeningForText=true;
+        if (!rejected)
+            Main.gameClient.state.switchTextField(0);
         hide(ButtonHandler.LOGIN);
+        hide(ButtonHandler.GUEST);
         show(ButtonHandler.LOGIN_ENTER);
         show(ButtonHandler.LOGIN_CANCEL);
         
@@ -119,6 +156,7 @@ public class Login extends ClientState {
         state=0;
         listeningForText=false;
         show(ButtonHandler.LOGIN);
+        show(ButtonHandler.GUEST);
         hide(ButtonHandler.LOGIN_ENTER);
         hide(ButtonHandler.LOGIN_CANCEL);
         Main.gameClient.state.clear(1); //clear password field
@@ -132,6 +170,8 @@ public class Login extends ClientState {
     public void loading() {
         state=3;
         listeningForText=false;
+        hide(ButtonHandler.LOGIN);
+        hide(ButtonHandler.GUEST);
         hide(ButtonHandler.LOGIN_ENTER);
         hide(ButtonHandler.LOGIN_CANCEL);
         Main.gameClient.state.clear(1); //clear password and username fields
@@ -140,7 +180,8 @@ public class Login extends ClientState {
         
     }
     
-    public void invalidLogin() {
+    public void invalidLogin(String why) {
+        reason = why == null ? null : why.trim();
         enterLoginCredentials(true);
     }
     

@@ -6,7 +6,8 @@
     2019: "This is not even remotely developed." It drew "render gameplay here".
     2026: it draws the world the server sends (game/World.java): the map, every
     player on it, and chat. Arrow keys walk, Enter starts and sends a chat line.
-    And it is THE FLOOR IS LAVA: bubbling tiles, lava, ghosts, and the results.
+    And it is THE FLOOR IS LAVA: bubbling tiles, lava, ghosts, and the results,
+    in six worlds (WorldArt.java draws them).
  */
 package client.game.state;
 
@@ -29,7 +30,6 @@ import java.util.List;
 public class Game extends ClientState {
 
     public static final int TILE = 32, MAP_Y = 60, CHAT_Y = 508;
-    private static final long STEP_MS = 120;
 
     private boolean chatting = false;
     private String chatText = "";
@@ -52,6 +52,9 @@ public class Game extends ClientState {
         // top bar: the game on the left, you on the right
         g.setColor(new Color(0x111111));
         g.fillRect(0, 0, 800, MAP_Y);
+        int wn = World.worldN();
+        if (wn == 6)
+            WorldArt.space((Graphics2D) g);
         World.Player mine = World.myPlayer();
         List<World.Player> players = World.players();
         String phase = World.phase();
@@ -65,7 +68,8 @@ public class Game extends ClientState {
         g.setFont(new Font(Font.DIALOG, Font.BOLD, 16));
         g.drawString(st[0], 14, 47);
         g.setFont(new Font(Font.DIALOG, Font.PLAIN, 15));
-        String info = showing ? "Round " + World.round() + "   " + World.aliveCount() + "/" + World.playing() + " alive" : players.size() + " online";
+        String wname = World.WORLD_NAMES[wn - 1];
+        String info = showing ? wname + "   Round " + World.round() + "   " + World.aliveCount() + "/" + World.playing() + " alive" : wname + "   " + players.size() + " online";
         g.setColor(Color.white);
         g.drawString(info, 685 - g.getFontMetrics().stringWidth(info), 24);
         if (mine != null) {
@@ -80,23 +84,8 @@ public class Game extends ClientState {
             for (int y = 0; y < World.height(); y++) {
                 for (int x = 0; x < World.width(); x++) {
                     int px = x * TILE, py = MAP_Y + y * TILE;
-                    switch (World.tile(x, y)) {
-                        case '#':
-                            g.setColor(ROCK); g.fillRect(px, py, TILE, TILE);
-                            g.setColor(ROCK_TOP); g.fillRect(px + 3, py + 3, TILE - 10, TILE - 12);
-                            break;
-                        case '~':
-                            g.setColor(WATER); g.fillRect(px, py, TILE, TILE);
-                            g.setColor(WAVE); g.fillRect(px + 6, py + 10, 12, 2); g.fillRect(px + 16, py + 21, 10, 2);
-                            break;
-                        case '=':
-                            g.setColor(PATH); g.fillRect(px, py, TILE, TILE);
-                            break;
-                        default:
-                            g.setColor(GRASS); g.fillRect(px, py, TILE, TILE);
-                            if ((x * 7 + y * 13) % 5 == 0) { g.setColor(BLADE); g.fillRect(px + 12, py + 14, 3, 6); }
-                    }
-                    if (World.lava(x, y))
+                    WorldArt.tile((Graphics2D) g, wn, World.tile(x, y), x, y, px, py, now);
+                    if (World.lava(x, y) || World.hot(x, y))
                         drawLava(g, px, py, x, y, now);
                     else if (World.bubbling(x, y))
                         drawBubbles(g, px, py, x, y, now);
@@ -104,12 +93,20 @@ public class Game extends ClientState {
             }
         }
 
+        // a volcano's warning glow spills over its neighbours: draw rumbling volcanoes again on top
+        for (World.Fx f : World.effects())
+            if (f.kind.equals("RUMBLE") && f.until > now)
+                WorldArt.volcano((Graphics2D) g, f.x, f.y, f.x * TILE, MAP_Y + f.y * TILE, now);
+        WorldArt.lasers((Graphics2D) g, now);
+        WorldArt.npcs((Graphics2D) g, dt, now);
+
         // players: the dead and the spectators are ghosts
         Graphics2D g2 = (Graphics2D) g;
         g.setFont(new Font(Font.DIALOG, Font.PLAIN, 11));
         for (World.Player p : players) {
-            p.dx = glide(p.dx, p.x, dt);
-            p.dy = glide(p.dy, p.y, dt);
+            double speed = Math.max(4.4, 1000.0 / World.stepMs()) * 1.1 + (World.worldN() == 2 ? 3 : 0);
+            p.dx = glide(p.dx, p.x, dt, speed);
+            p.dy = glide(p.dy, p.y, dt, speed);
             int px = (int) Math.round(p.dx * TILE), py = MAP_Y + (int) Math.round(p.dy * TILE);
             boolean ghost = showing && !World.isAlive(p.id);
             g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, ghost ? 0.35f : 1f));
@@ -135,11 +132,13 @@ public class Game extends ClientState {
             g.setColor(new Color(1f, 0.15f, 0f, 0.35f * a));
             g.fillRect(0, MAP_Y, 800, CHAT_Y - MAP_Y);
             g.setColor(new Color(1f, 1f, 1f, a));
-            centered(g, "YOU FELL IN THE LAVA", 300, new Font(Font.DIALOG, Font.BOLD, 44));
+            centered(g, deathText(World.deathCause()), 300, new Font(Font.DIALOG, Font.BOLD, 44));
         }
 
         if (over != null && phase.equals("OVER"))
             drawOver(g, over, now);
+        if (phase.equals("PICK"))
+            WorldArt.picker((Graphics2D) g, now);
 
         // chat
         g.setColor(new Color(0x0b0b0b));
@@ -161,9 +160,20 @@ public class Game extends ClientState {
 
     private static final Color LAVA_TEXT = new Color(0xff5a1f);
 
+    private static String deathText(String cause) {
+        switch (cause) {
+            case "ERUPTION": return "CAUGHT IN THE ERUPTION";
+            case "SNAKE": return "BITTEN BY A SNAKE";
+            case "ALIEN": return "SLICED BY AN ALIEN";
+            case "LASER": return "ZAPPED BY A LASER";
+            default: return "YOU FELL IN THE LAVA";
+        }
+    }
+
     private static String[] status(String phase, boolean alive) {
         long secs = (World.msLeft() + 999) / 1000;
         switch (phase) {
+            case "PICK": return new String[]{"Pick a world", "ffd27a"};
             case "LOBBY": return new String[]{"Next game in " + secs + "...", "ffd27a"};
             case "READY": return alive ? new String[]{"Watch the floor...", "ffffff"} : new String[]{"Spectating", "9a9a9a"};
             case "BUBBLE": return alive ? new String[]{"Remember the bubbling tiles!", "ffb347"} : new String[]{"Spectating", "9a9a9a"};
@@ -186,9 +196,10 @@ public class Game extends ClientState {
             if (ph > 0.85)
                 r += (ph - 0.85) * 20;   // the pop
             java.awt.geom.Ellipse2D.Double e = new java.awt.geom.Ellipse2D.Double(bx - r, by - r, r * 2, r * 2);
-            g2.setColor(new Color(1f, 1f, 1f, 0.25f * a));
+            Color bc = World.worldN() == 2 ? new Color(38, 50, 56) : Color.white;   // white bubbles vanish on snow
+            g2.setColor(new Color(bc.getRed(), bc.getGreen(), bc.getBlue(), (int) (255 * 0.25f * a)));
             g2.fill(e);
-            g2.setColor(new Color(1f, 1f, 1f, a));
+            g2.setColor(new Color(bc.getRed(), bc.getGreen(), bc.getBlue(), (int) (255 * a)));
             g2.draw(e);
             if (ph < 0.85)
                 g2.fill(new java.awt.geom.Rectangle2D.Double(bx - r * 0.5, by - r * 0.6, 1.5, 1.5));
@@ -237,7 +248,7 @@ public class Game extends ClientState {
     }
 
     // centre text on the 800-wide screen, shrinking it until it fits
-    private static void centered(Graphics g, String text, int y, Font f) {
+    static void centered(Graphics g, String text, int y, Font f) {
         Font font = f;
         while (g.getFontMetrics(font).stringWidth(text) > 650 && font.getSize() > 10)
             font = font.deriveFont((float) font.getSize() - 2);
@@ -245,9 +256,9 @@ public class Game extends ClientState {
         g.drawString(text, 400 - g.getFontMetrics().stringWidth(text) / 2, y);
     }
 
-    // glide a drawn coordinate toward the real one; a step takes about 110 ms
-    private static double glide(double drawn, int real, double dt) {
-        double d = real - drawn, step = dt * 10;
+    // glide a drawn coordinate toward the real one at this many tiles a second
+    static double glide(double drawn, int real, double dt, double speed) {
+        double d = real - drawn, step = dt * speed;
         if (Math.abs(d) > 2 || Math.abs(d) <= step)
             return real;
         return drawn + (d > 0 ? step : -step);
@@ -280,12 +291,24 @@ public class Game extends ClientState {
             case KeyEvent.VK_LEFT: dir = "W"; break;
             case KeyEvent.VK_RIGHT: dir = "E"; break;
             case KeyEvent.VK_ENTER: chatting = true; return;
+            default:
+                if (code >= KeyEvent.VK_1 && code <= KeyEvent.VK_6 && World.phase().equals("PICK")) {
+                    Main.serverClient.outputHandler.sendMessage(Packet.PICK, "" + (code - KeyEvent.VK_0));
+                    return;
+                }
         }
         long now = System.currentTimeMillis();
-        if (dir != null && now - lastStep >= STEP_MS) { // holding a key repeats it; the server allows a step every 110 ms
+        if (dir != null && now - lastStep >= World.stepMs() + 10) { // holding a key repeats it; the server allows a step every 110 ms (240 on the moon)
             lastStep = now;
             Main.serverClient.outputHandler.sendMessage(Packet.MOVE, dir);
         }
+    }
+
+    /* click(x, y): picking a world */
+    public void click(int x, int y) {
+        int n = WorldArt.cardAt(x, y);
+        if (n > 0 && World.phase().equals("PICK"))
+            Main.serverClient.outputHandler.sendMessage(Packet.PICK, "" + n);
     }
 
     /* keyTyped(c): a printable character while typing a chat line */
