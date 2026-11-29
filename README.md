@@ -75,4 +75,5 @@ web/                       the browser port: index.html, game.js, buttons/
 - **The game screen** draws the world: the map, every player, and chat. Arrow keys walk, Enter chats.
 - **CPU.** The render loop, the key polling thread and the network loop each ran flat out. They now pace themselves.
 - **Server address** is a command-line argument instead of a constant.
-- **The browser port** in `web/`.
+- **The browser port** in `web/`, including phones: an arcade D-pad under the screen (hold to walk, slide your
+  thumb to turn), a CHAT button, and the phone's keyboard for logging in and chatting.

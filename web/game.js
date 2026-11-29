@@ -21,7 +21,8 @@
         : (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.hostname + ':8092/';
 
     var canvas = document.getElementById('canvas'), g = canvas.getContext('2d');
-    var logEl = document.getElementById('log'), mobileInput = document.getElementById('mobileInput');
+    var logEl = document.getElementById('log'), kbd = document.getElementById('kbd');
+    var touch = document.body.classList.contains('touch');
 
     // ButtonHandler.java: ids and positions
     var LOGIN = 0, LOGIN_ENTER = 1, LOGIN_CANCEL = 2, LOGOUT = 3;
@@ -52,7 +53,7 @@
     function show() { for (var i = 0; i < buttons.length; i++) buttons[i].visible = false; for (i = 0; i < arguments.length; i++) buttons[arguments[i]].visible = true; }
 
     function mainMenu() { screen = 0; listeningForText = false; buildText[1] = ''; show(LOGIN); leaveWorld(); }
-    function enterLoginCredentials(rejected) { screen = rejected ? 4 : 1; listeningForText = true; show(LOGIN_ENTER, LOGIN_CANCEL); canvas.focus(); }
+    function enterLoginCredentials(rejected) { screen = rejected ? 4 : 1; listeningForText = true; show(LOGIN_ENTER, LOGIN_CANCEL); if (touch) typeInto(textField); else canvas.focus(); }
     function loading() { screen = 3; listeningForText = false; buildText = ['', '']; textField = 0; show(); }
     function gameState() { screen = 'game'; show(LOGOUT); document.body.classList.add('in-game'); canvas.focus(); }
     function leaveWorld() {
@@ -168,13 +169,13 @@
         // top bar
         g.fillStyle = '#111';
         g.fillRect(0, 0, 800, MAP_Y);
-        g.font = '14px Dialog, Arial, sans-serif';
+        g.font = (touch ? 22 : 14) + 'px Dialog, Arial, sans-serif';   // phones show the screen at half size: bigger text
         var mine = players[me];
         var count = Object.keys(players).length;
         g.fillStyle = 'white';
         g.fillText((mine ? mine.name : '') + '    x ' + (mine ? mine.x : '-') + '   y ' + (mine ? mine.y : '-'), 14, 26);
         g.fillStyle = '#9a9a9a';
-        g.fillText(count + ' player' + (count === 1 ? '' : 's') + ' in the world', 14, 46);
+        g.fillText(count + ' player' + (count === 1 ? '' : 's') + ' in the world', 14, touch ? 52 : 46);
 
         // map
         if (map) {
@@ -191,7 +192,7 @@
         }
 
         // players, yourself last so you're drawn on top
-        g.font = '11px Dialog, Arial, sans-serif';
+        g.font = (touch ? 17 : 11) + 'px Dialog, Arial, sans-serif';
         g.textAlign = 'center';
         Object.keys(players).sort(function (a, b) { return (a === me) - (b === me); }).forEach(function (id) {
             var p = players[id];
@@ -209,18 +210,19 @@
         // chat
         g.fillStyle = '#0b0b0b';
         g.fillRect(0, CHAT_Y, 800, 600 - CHAT_Y);
-        g.font = '13px Dialog, Arial, sans-serif';
-        var lines = chatLog.slice(-4);
+        var LINE = touch ? 25 : 17;
+        g.font = (touch ? 21 : 13) + 'px Dialog, Arial, sans-serif';
+        var lines = chatLog.slice(touch ? -2 : -4);
         for (var i = 0; i < lines.length; i++) {
             var l = lines[i], label = l.name ? l.name + ': ' : '';
             g.fillStyle = l.name ? '#7fd1ff' : '#8a8a8a';
-            g.fillText(label, 10, CHAT_Y + 18 + i * 17);
+            g.fillText(label, 10, CHAT_Y + (touch ? 24 : 18) + i * LINE);
             g.fillStyle = l.name ? 'white' : '#8a8a8a';
-            g.fillText(l.text, 10 + g.measureText(label).width, CHAT_Y + 18 + i * 17);
+            g.fillText(l.text, 10 + g.measureText(label).width, CHAT_Y + (touch ? 24 : 18) + i * LINE);
         }
         var caret = typing && Math.floor(Date.now() / 500) % 2 ? '|' : '';
         g.fillStyle = typing ? 'white' : '#666';
-        g.fillText(typing ? '> ' + chatText + caret : 'Press Enter to chat', 10, 592);
+        g.fillText(typing ? '> ' + chatText + caret : (touch ? 'Tap CHAT to talk' : 'Press Enter to chat'), 10, 592);
     }
 
     var last = performance.now();
@@ -276,14 +278,63 @@
         }
     }
 
-    canvas.addEventListener('mousedown', function (e) {
+    // 'click' rather than 'mousedown' so that on a phone a tap is a user gesture,
+    // which is what allows it to bring up the keyboard
+    canvas.addEventListener('click', function (e) {
         var r = canvas.getBoundingClientRect();
         var x = (e.clientX - r.left) * 800 / r.width, y = (e.clientY - r.top) * 600 / r.height;
         for (var i = 0; i < buttons.length; i++) {
             var b = buttons[i];
-            if (b.visible && x >= b.x && x <= b.x + 100 && y >= b.y && y <= b.y + 60) { click(i); break; }
+            if (b.visible && x >= b.x && x <= b.x + 100 && y >= b.y && y <= b.y + 60) { kbd.blur(); click(i); return; }
         }
-        if ((listeningForText || (screen === 'game' && y > CHAT_Y)) && window.matchMedia('(pointer: coarse)').matches) mobileInput.focus();
+        if (listeningForText && y > 55 && y < 125) typeInto(y < 90 ? 0 : 1);   // tap the username or password line
+        else if (listeningForText && touch) typeInto(textField);
+        else if (screen === 'game' && y > CHAT_Y) startChat();
+    });
+
+    // ---- the phone keyboard ----
+    // The hidden input always holds the whole field being typed, so backspace,
+    // autocorrect and Android keyboards (which don't send ordinary key events) just work.
+    function typeInto(field) {
+        textField = field;
+        if (!touch) return;
+        kbd.value = buildText[field];
+        kbd.setAttribute('enterkeyhint', field === 0 ? 'next' : 'go');
+        kbd.focus();
+    }
+
+    function startChat() {
+        typing = true;
+        held = null;
+        if (!touch) return;
+        kbd.value = chatText;
+        kbd.setAttribute('enterkeyhint', 'send');
+        kbd.focus();
+    }
+
+    kbd.addEventListener('input', function () {
+        var v;
+        if (screen === 'game') {
+            v = kbd.value.replace(/[\[\]%]/g, '').slice(0, 80);
+            chatText = v;
+        } else if (listeningForText) {
+            v = textField === 0 ? kbd.value.replace(/[^A-Za-z0-9_]/g, '').slice(0, 12) : kbd.value.replace(/;/g, '').slice(0, 40);
+            buildText[textField] = v;
+        } else return;
+        if (kbd.value !== v) kbd.value = v;
+    });
+
+    kbd.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        e.stopPropagation();   // handled here; the window's key handler must not see it too
+        if (screen === 'game') { sendChat(); kbd.blur(); }
+        else if (textField === 0) typeInto(1);                    // Enter goes to the password, as in the Java client
+        else { kbd.blur(); click(LOGIN_ENTER); }                  // and from the password, logs in
+    });
+
+    kbd.addEventListener('blur', function () {
+        if (screen === 'game' && typing) typing = false;   // keyboard closed: stop typing (the text is kept for next time)
     });
 
     function typed(ch) {
@@ -312,7 +363,7 @@
     var DIRS = { arrowup: 'N', arrowdown: 'S', arrowleft: 'W', arrowright: 'E', w: 'N', s: 'S', a: 'W', d: 'E' };
 
     window.addEventListener('keydown', function (e) {
-        if (e.ctrlKey || e.metaKey || document.activeElement === mobileInput) return;
+        if (e.ctrlKey || e.metaKey || document.activeElement === kbd) return;   // the phone keyboard is handled above
         var key = e.key || '';
         if (screen === 'game') {
             if (typing) {
@@ -324,7 +375,7 @@
                 e.preventDefault();
                 return;
             }
-            if (key === 'Enter') { typing = true; held = null; e.preventDefault(); return; }
+            if (key === 'Enter') { startChat(); e.preventDefault(); return; }
             var dir = DIRS[key.toLowerCase()];
             if (dir) {
                 e.preventDefault();
@@ -344,24 +395,32 @@
     });
     window.addEventListener('blur', function () { held = null; });
 
-    // phones: login fields get their letters through a real text box; chat is sent whole on Enter
-    mobileInput.addEventListener('input', function () {
-        if (screen === 'game') return;
-        for (var i = 0; i < mobileInput.value.length; i++) typed(mobileInput.value[i]);
-        mobileInput.value = '';
-    });
-    mobileInput.addEventListener('keydown', function (e) {
-        if (screen !== 'game' || e.key !== 'Enter') return;
-        chatText = mobileInput.value.slice(0, 80).replace(/[\[\]%]/g, '');
-        mobileInput.value = '';
-        sendChat();
-        e.preventDefault();
-    });
+    // ---- the arcade D-pad (phones) ----
+    // Hold a direction to keep walking. Sliding your thumb to another arrow turns
+    // without lifting it; sliding off the pad stops.
+    var dpad = document.getElementById('dpad');
+    function padDir(clientX, clientY) {
+        var el = document.elementFromPoint(clientX, clientY);
+        return el && el.getAttribute && dpad.contains(el) ? el.getAttribute('data-dir') : null;
+    }
+    function padSet(dir) {
+        Array.prototype.forEach.call(dpad.querySelectorAll('[data-dir]'), function (b) { b.classList.toggle('on', b.getAttribute('data-dir') === dir); });
+        if (dir === held) return;
+        held = dir;
+        if (dir && Date.now() - lastStep >= 110) step(dir);
+    }
+    dpad.addEventListener('touchstart', function (e) { e.preventDefault(); var t = e.touches[0]; padSet(padDir(t.clientX, t.clientY)); }, { passive: false });
+    dpad.addEventListener('touchmove', function (e) { e.preventDefault(); var t = e.touches[0]; padSet(padDir(t.clientX, t.clientY)); }, { passive: false });
+    dpad.addEventListener('touchend', function (e) { e.preventDefault(); padSet(e.touches.length ? padDir(e.touches[0].clientX, e.touches[0].clientY) : null); }, { passive: false });
+    dpad.addEventListener('touchcancel', function () { padSet(null); });
+    dpad.addEventListener('mousedown', function (e) { padSet(padDir(e.clientX, e.clientY)); });     // a mouse on a touch laptop
+    window.addEventListener('mouseup', function () { if (dpad.querySelector('.on')) padSet(null); });
+    dpad.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 
-    Array.prototype.forEach.call(document.querySelectorAll('[data-dir]'), function (b) {
-        var dir = b.getAttribute('data-dir');
-        ['touchstart', 'mousedown'].forEach(function (ev) { b.addEventListener(ev, function (e) { e.preventDefault(); held = dir; step(dir); }); });
-        ['touchend', 'touchcancel', 'mouseup', 'mouseleave'].forEach(function (ev) { b.addEventListener(ev, function (e) { e.preventDefault(); if (held === dir) held = null; }); });
+    document.getElementById('chatBtn').addEventListener('click', function () {
+        if (screen !== 'game') return;
+        if (typing && chatText) { sendChat(); kbd.blur(); }
+        else startChat();
     });
 
     window.addEventListener('beforeunload', function () { wantReconnect = false; send('DCONNECT', '' + serverID); });

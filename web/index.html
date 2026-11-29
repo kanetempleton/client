@@ -17,12 +17,30 @@
         #log .out { color: #7fd1ff; }
         #log .in { color: #b5e48c; }
         #log .sys { color: #8a8a8a; }
-        #mobile { display: none; width: 100%; }
-        #pad { display: none; grid-template-columns: repeat(3, 52px); grid-template-rows: repeat(2, 46px); gap: 4px; margin: 8px auto 0; justify-content: center; }
-        #pad button { font-size: 18px; background: #2a2a2a; color: #eee; border: 1px solid #555; border-radius: 4px; touch-action: none; }
-        @media (pointer: coarse) { body.in-game #pad { display: grid; } }
-        #mobile input { width: 100%; box-sizing: border-box; padding: 8px; font-size: 16px; background: #111; color: #eee; border: 1px solid #444; }
-        @media (pointer: coarse) { #mobile { display: block; } }
+        #window { position: relative; }
+        canvas { touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+        /* the phone keyboard types into this; the canvas shows the text, like the Java client */
+        #kbd { position: absolute; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; margin: 0;
+               font-size: 16px; background: transparent; color: transparent; caret-color: transparent; }
+
+        /* phones: an arcade control panel under the screen. Slide your thumb across the
+           D-pad to change direction without lifting it. */
+        #controls { display: none; align-items: center; justify-content: space-between; gap: 16px;
+                    padding: 14px 22px 16px; background: linear-gradient(#1a1a1a, #0d0d0d); border-top: 2px solid #3a0000;
+                    touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+        body.touch.in-game #controls { display: flex; }
+        #dpad { display: grid; grid-template-columns: repeat(3, 58px); grid-template-rows: repeat(3, 58px); touch-action: none; }
+        #dpad button { margin: 0; padding: 0; font-size: 22px; color: #ddd; background: #262626; border: 2px solid #4a4a4a;
+                       touch-action: none; -webkit-tap-highlight-color: transparent; }
+        #dpad button.on { background: #7a1010; border-color: #d33; color: #fff; }
+        #dpad .n { grid-area: 1 / 2; border-radius: 10px 10px 0 0; border-bottom: 0; }
+        #dpad .w { grid-area: 2 / 1; border-radius: 10px 0 0 10px; border-right: 0; }
+        #dpad .hub { grid-area: 2 / 2; background: #262626; border-top: 2px solid #4a4a4a; border-bottom: 2px solid #4a4a4a; }
+        #dpad .e { grid-area: 2 / 3; border-radius: 0 10px 10px 0; border-left: 0; }
+        #dpad .s { grid-area: 3 / 2; border-radius: 0 0 10px 10px; border-top: 0; }
+        #chatBtn { width: 84px; height: 84px; border-radius: 50%; border: 3px solid #a00; background: radial-gradient(circle at 35% 30%, #e03030, #8a0000);
+                   color: #fff; font: bold 15px Verdana, sans-serif; letter-spacing: 1px; box-shadow: 0 4px 0 #400; touch-action: manipulation; }
+        #chatBtn:active { transform: translateY(3px); box-shadow: 0 1px 0 #400; }
         a { color: #7fd1ff; }
         /* inside the site's /play/java-game page: the game on top, the packet log under it */
         body.embed #wrap { padding: 0; display: block; }
@@ -31,17 +49,29 @@
         body.embed #wire p { display: none; }
         body.embed #wire p.lead { display: block; }
         body.embed #log { height: 180px; }
+        body.embed.touch #log { height: 130px; }
     </style>
 </head>
 <body>
-<script>if (/[?&]embed=1/.test(location.search)) document.body.classList.add('embed');</script>
+<script>
+if (/[?&]embed=1/.test(location.search)) document.body.classList.add('embed');
+if ((window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent))
+    document.body.classList.add('touch');
+</script>
 <div id="wrap">
     <div id="window">
         <div id="titlebar">Game Test</div>
         <canvas id="canvas" width="800" height="600" tabindex="0" aria-label="Game client"></canvas>
-        <div id="pad" aria-label="Movement">
-            <span></span><button type="button" data-dir="N" aria-label="Up">&#9650;</button><span></span>
-            <button type="button" data-dir="W" aria-label="Left">&#9664;</button><button type="button" data-dir="S" aria-label="Down">&#9660;</button><button type="button" data-dir="E" aria-label="Right">&#9654;</button>
+        <input id="kbd" type="text" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" aria-label="Type in the game">
+        <div id="controls">
+            <div id="dpad" aria-label="Movement">
+                <button type="button" class="n" data-dir="N" aria-label="Up">&#9650;</button>
+                <button type="button" class="w" data-dir="W" aria-label="Left">&#9664;</button>
+                <span class="hub"></span>
+                <button type="button" class="e" data-dir="E" aria-label="Right">&#9654;</button>
+                <button type="button" class="s" data-dir="S" aria-label="Down">&#9660;</button>
+            </div>
+            <button type="button" id="chatBtn">CHAT</button>
         </div>
     </div>
     <div id="wire">
@@ -54,7 +84,6 @@
             A name nobody has used becomes a new account.</p>
         <p>In the world: arrow keys or WASD to walk, Enter to chat. Open this page in a second tab to meet yourself.</p>
     </div>
-    <div id="mobile"><input id="mobileInput" autocapitalize="off" autocomplete="off" autocorrect="off" placeholder="Tap here to type (or chat) on a phone" aria-label="Type here on a touch screen"></div>
 </div>
 <!-- JBend fills this in (set game2018-ws ...). Left as it is, game.js connects to ws://<this host>:8092/ -->
 <script>window.GAME2018 = { ws: "{{jbend:game2018-ws}}" };</script>
