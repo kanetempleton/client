@@ -24,9 +24,17 @@
         #mobile input { width: 100%; box-sizing: border-box; padding: 8px; font-size: 16px; background: #111; color: #eee; border: 1px solid #444; }
         @media (pointer: coarse) { #mobile { display: block; } }
         a { color: #7fd1ff; }
+        /* inside the site's /play/java-game page: the game on top, the packet log under it */
+        body.embed #wrap { padding: 0; display: block; }
+        body.embed #window { border: 0; }
+        body.embed #wire { padding: 8px 8px 8px; min-width: 0; }
+        body.embed #wire p { display: none; }
+        body.embed #wire p.lead { display: block; }
+        body.embed #log { height: 180px; }
     </style>
 </head>
 <body>
+<script>if (/[?&]embed=1/.test(location.search)) document.body.classList.add('embed');</script>
 <div id="wrap">
     <div id="window">
         <div id="titlebar">Game Test</div>
@@ -38,7 +46,7 @@
     </div>
     <div id="wire">
         <h2>On the wire</h2>
-        <p>Every packet between this page and the Java server, as text.
+        <p class="lead">Every packet between this page and the Java server, as text.
             <span style="color:#7fd1ff">Blue</span> is sent, <span style="color:#b5e48c">green</span> is received.
             Passwords are masked here; on the wire they are not.</p>
         <div id="log" aria-live="off"></div>
@@ -51,5 +59,21 @@
 <!-- JBend fills this in (set game2018-ws ...). Left as it is, game.js connects to ws://<this host>:8092/ -->
 <script>window.GAME2018 = { ws: "{{jbend:game2018-ws}}" };</script>
 <script src="game.js"></script>
+<script>
+// Embedded in a page of the same site: tell it how tall the game is, whenever that changes.
+(function () {
+    if (!document.body.classList.contains('embed') || window.parent === window) return;
+    var last = 0;
+    function report() {
+        var h = document.getElementById('wrap').getBoundingClientRect().height;
+        if (Math.abs(h - last) < 1) return;
+        last = h;
+        window.parent.postMessage({ embedHeight: h }, location.origin);
+    }
+    if (window.ResizeObserver) new ResizeObserver(report).observe(document.getElementById('wrap'));
+    window.addEventListener('load', report);
+    setInterval(report, 1000);
+})();
+</script>
 </body>
 </html>
