@@ -215,7 +215,11 @@
             n.x = x; n.y = y; n.dir = w[4];
         } else if (type === 'FX') {
             var fx = { x: parseInt(w[1], 10), y: parseInt(w[2], 10), at: now };
-            if (w[0] === 'RUMBLE') { fx.until = now + parseInt(w[3], 10); rumbles.push(fx); }
+            if (w[0] === 'RUMBLE') {
+                fx.until = now + parseInt(w[3], 10);
+                fx.targets = !w[4] || w[4] === 'NONE' ? [] : w[4].split(';').map(function (t) { return t.split(',').map(Number); });
+                rumbles.push(fx);
+            }
             else if (w[0] === 'RATTLE') { fx.until = now + parseInt(w[3], 10); rattles.push(fx); }
             else if (w[0] === 'AIM') { fx.dir = w[3]; fx.len = parseInt(w[4], 10); fx.until = now + parseInt(w[5], 10); aims.push(fx); }
             else if (w[0] === 'ZAP') { fx.dir = w[3]; fx.len = parseInt(w[4], 10); fx.until = now + 350; zaps.push(fx); aims = aims.filter(function (a) { return a.x !== fx.x || a.y !== fx.y; }); }
@@ -303,7 +307,7 @@
             g.fillStyle = '#ff6d00'; g.fillRect(px + 13 + sx, py + 6, 3, 7); g.fillRect(px + 18 + sx, py + 6, 2, 4);
             if (r) {                                       // the warning: glowing, shaking, smoking
                 var k = 1 - (r.until - now) / (r.until - r.at);
-                g.fillStyle = 'rgba(255, 80, 0, ' + (0.25 + 0.3 * k) + ')'; g.fillRect(px - TILE * 2, py - TILE * 2, TILE * 5, TILE * 5);
+                g.fillStyle = 'rgba(255, 80, 0, ' + (0.3 + 0.3 * k) + ')'; g.fillRect(px - 4, py - 4, TILE + 8, TILE + 8);
                 for (var i = 0; i < 4; i++) {
                     var sp = ((now / 600) + i / 4) % 1;
                     g.fillStyle = 'rgba(90, 90, 90, ' + (0.7 * (1 - sp)) + ')';
@@ -672,7 +676,17 @@
             // the volcano's warning glow spills over its neighbours: draw volcanoes again on top
             rumbles = rumbles.filter(function (r) { return r.until > now; });
             rattles = rattles.filter(function (r) { return r.until > now; });
-            rumbles.forEach(function (r) { drawTile('V', r.x, r.y, r.x * TILE, MAP_Y + r.y * TILE, now); });
+            rumbles.forEach(function (r) {
+                drawTile('V', r.x, r.y, r.x * TILE, MAP_Y + r.y * TILE, now);
+                // where its lava is about to land: a pulsing red square, and a shadow that grows as the lava falls
+                var k = Math.min(1, (now - r.at) / Math.max(1, r.until - r.at));
+                (r.targets || []).forEach(function (t) {
+                    var tx = t[0] * TILE, ty = MAP_Y + t[1] * TILE;
+                    g.fillStyle = 'rgba(255, 61, 0, ' + (0.18 + 0.22 * k + 0.1 * Math.sin(now / 70)) + ')'; g.fillRect(tx, ty, TILE, TILE);
+                    g.strokeStyle = 'rgba(255, 210, 0, ' + (0.6 + 0.4 * Math.sin(now / 70)) + ')'; g.lineWidth = 2; g.strokeRect(tx + 1, ty + 1, TILE - 2, TILE - 2);
+                    g.fillStyle = 'rgba(30, 0, 0, ' + (0.25 + 0.35 * k) + ')'; g.beginPath(); g.ellipse(tx + 16, ty + 18, 4 + 9 * k, 2 + 5 * k, 0, 0, Math.PI * 2); g.fill();
+                });
+            });
             drawLasers(now);
             drawNpcs(dt, now);
         }

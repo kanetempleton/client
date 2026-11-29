@@ -76,6 +76,7 @@ public class World {
         public final String kind, dir;
         public final int x, y, len;
         public final long at, until;
+        public int[][] targets = new int[0][];   // a volcano: where its lava will land
 
         Fx(String kind, int x, int y, String dir, int len, long ms) {
             this.kind = kind;
@@ -168,7 +169,19 @@ public class World {
     public static synchronized void fx(String[] m) {
         int x = Integer.parseInt(m[1]), y = Integer.parseInt(m[2]);
         switch (m[0]) {
-            case "RUMBLE":
+            case "RUMBLE": {
+                Fx f = new Fx(m[0], x, y, "", 0, Long.parseLong(m[3]));
+                if (m.length > 4 && !m[4].equals("NONE")) {
+                    String[] t = m[4].split(";");
+                    f.targets = new int[t.length][];
+                    for (int i = 0; i < t.length; i++) {
+                        String[] xy = t[i].split(",");
+                        f.targets[i] = new int[]{Integer.parseInt(xy[0]), Integer.parseInt(xy[1])};
+                    }
+                }
+                effects.add(f);
+                break;
+            }
             case "RATTLE":
                 effects.add(new Fx(m[0], x, y, "", 0, Long.parseLong(m[3])));
                 break;

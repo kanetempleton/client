@@ -181,7 +181,7 @@ public class WorldArt {
         int sx = r != null ? (int) Math.round(Math.sin(now / 25.0) * 2.5) : 0;
         if (r != null) {
             double k = 1 - (double) (r.until - now) / Math.max(1, r.until - r.at);
-            g.setColor(c(0xff5000, 0.25 + 0.3 * k)); g.fillRect(px - TILE * 2, py - TILE * 2, TILE * 5, TILE * 5);
+            g.setColor(c(0xff5000, 0.3 + 0.3 * k)); g.fillRect(px - 4, py - 4, TILE + 8, TILE + 8);
         }
         g.setColor(c(0x5d4037)); g.fillPolygon(new int[]{px - 2 + sx, px + 11 + sx, px + 21 + sx, px + 34 + sx}, new int[]{py + 32, py + 3, py + 3, py + 32}, 4);
         g.setColor(c(0x3e2723)); g.fillPolygon(new int[]{px + 16 + sx, px + 21 + sx, px + 34 + sx}, new int[]{py + 32, py + 3, py + 32}, 3);
@@ -195,6 +195,19 @@ public class WorldArt {
                 double rr = 4 + sp * 8;
                 g.fill(new Ellipse2D.Double(px + 16 + Math.sin(i * 2 + now / 300.0) * 6 - rr, py + 4 - sp * 30 - rr, rr * 2, rr * 2));
             }
+    }
+
+    /** where a rumbling volcano's lava is about to land: a pulsing red square, and a shadow that grows as it falls */
+    static void landing(Graphics2D g, World.Fx r, long now) {
+        double k = Math.min(1, (double) (now - r.at) / Math.max(1, r.until - r.at));
+        for (int[] t : r.targets) {
+            int tx = t[0] * TILE, ty = MAP_Y + t[1] * TILE;
+            g.setColor(c(0xff3d00, 0.18 + 0.22 * k + 0.1 * Math.sin(now / 70.0))); g.fillRect(tx, ty, TILE, TILE);
+            g.setColor(c(0xffd200, 0.6 + 0.4 * Math.sin(now / 70.0))); g.setStroke(new BasicStroke(2)); g.drawRect(tx + 1, ty + 1, TILE - 2, TILE - 2); g.setStroke(new BasicStroke(1));
+            g.setColor(c(0x1e0000, 0.25 + 0.35 * k));
+            double rx = 4 + 9 * k, ry = 2 + 5 * k;
+            g.fill(new Ellipse2D.Double(tx + 16 - rx, ty + 18 - ry, rx * 2, ry * 2));
+        }
     }
 
     /** the moon has a black sky with stars and the Earth behind the top bar */

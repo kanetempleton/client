@@ -105,8 +105,10 @@ public class Game extends ClientState {
 
         // a volcano's warning glow spills over its neighbours: draw rumbling volcanoes again on top
         for (World.Fx f : World.effects())
-            if (f.kind.equals("RUMBLE") && f.until > now)
+            if (f.kind.equals("RUMBLE") && f.until > now) {
                 WorldArt.volcano((Graphics2D) g, f.x, f.y, f.x * TILE, MAP_Y + f.y * TILE, now);
+                WorldArt.landing((Graphics2D) g, f, now);
+            }
         WorldArt.lasers((Graphics2D) g, now);
         WorldArt.npcs((Graphics2D) g, dt, now);
 
