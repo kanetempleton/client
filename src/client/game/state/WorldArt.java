@@ -107,14 +107,12 @@ public class WorldArt {
                     g.setColor(Color.white); g.fillPolygon(new int[]{px + 16, px + 21, px + 11}, new int[]{py + 2, py + 11, py + 11}, 3);
                 }
                 break;
-            case 'L': {                                       // a lava river: darker and crusted, so the round's lava stands out
-                g.setColor(c(0x8a1c00)); g.fillRect(px, py, TILE, TILE);
-                int f = (int) ((now / 60 + y * 11) % TILE);
-                g.setColor(c(0xe65100)); g.fillRect(px, py + (f + 4) % TILE, TILE, 3); g.fillRect(px, py + (f + 19) % TILE, TILE, 2);
-                g.setColor(c(0x3e1000)); g.fillRect(px + h % 16, py + (h >> 3) % 18, 11, 7); g.fillRect(px + (h >> 5) % 18, py + (h >> 9) % 20 + 6, 8, 5);
-                g.setColor(c(0xffab00, 0.5 + 0.4 * Math.sin(now / 300.0 + h))); g.fillRect(px + (h >> 2) % 24 + 2, py + (h >> 6) % 24 + 2, 3, 3);
+            case 'L':                                         // a lava river: darker and crusted, so the round's lava stands out
+                river(g, x, y, px, py, now);
                 break;
-            }
+            case '<': case '>': case '^': case 'v': case '+':
+                lane(g, t, x, y, px, py);
+                break;
             case 'V':
                 volcano(g, x, y, px, py, now);
                 break;
@@ -137,6 +135,44 @@ public class WorldArt {
             default:
         }
         g.setStroke(new BasicStroke(1));
+    }
+
+    static void river(Graphics2D g, int x, int y, int px, int py, long now) {
+        int h = hash(x, y);
+        g.setColor(c(0x8a1c00)); g.fillRect(px, py, TILE, TILE);
+        int f = (int) ((now / 60 + y * 11) % TILE);
+        g.setColor(c(0xe65100)); g.fillRect(px, py + (f + 4) % TILE, TILE, 3); g.fillRect(px, py + (f + 19) % TILE, TILE, 2);
+        g.setColor(c(0x3e1000)); g.fillRect(px + h % 16, py + (h >> 3) % 18, 11, 7); g.fillRect(px + (h >> 5) % 18, py + (h >> 9) % 20 + 6, 8, 5);
+        g.setColor(c(0xffab00, 0.5 + 0.4 * Math.sin(now / 300.0 + h))); g.fillRect(px + (h >> 2) % 24 + 2, py + (h >> 6) % 24 + 2, 3, 3);
+    }
+
+    /** eruption lava that has hardened: a lump of dark stone nobody can walk through */
+    static void stone(Graphics2D g, int x, int y, int px, int py) {
+        int h = hash(x, y);
+        g.setColor(c(0x1c1a19)); g.fillRect(px, py, TILE, TILE);
+        g.setColor(c(0x3d3936)); g.fillPolygon(new int[]{px + 3, px + 6 + h % 4, px + 20, px + 29, px + 28}, new int[]{py + 28, py + 6, py + 3, py + 10 + h % 5, py + 28}, 5);
+        g.setColor(c(0x57514d)); g.fillRect(px + 9, py + 8, 9, 4);
+        g.setColor(c(0x120f0e)); g.setStroke(new BasicStroke(1.5f)); g.drawPolyline(new int[]{px + 10, px + 15, px + 22}, new int[]{py + 27, py + 17, py + 15}, 3); g.setStroke(new BasicStroke(1));
+    }
+
+    /** a city road: asphalt, a double yellow line between its lanes, and arrows the way each lane goes */
+    static void lane(Graphics2D g, char t, int x, int y, int px, int py) {
+        g.setColor(c(0x3a3a3a)); g.fillRect(px, py, TILE, TILE);
+        g.setColor(c(0xf2c94c));
+        if (t == '<') g.fillRect(px, py + 30, TILE, 2);
+        else if (t == '>') g.fillRect(px, py, TILE, 2);
+        else if (t == 'v') g.fillRect(px + 30, py, 2, TILE);
+        else if (t == '^') g.fillRect(px, py, 2, TILE);
+        if (t != '+' && (x + y) % 3 == 0) {
+            double ang = t == '>' ? 0 : t == 'v' ? Math.PI / 2 : t == '<' ? Math.PI : -Math.PI / 2;
+            AffineTransform saved = g.getTransform();
+            g.translate(px + 16, py + 16);
+            g.rotate(ang);
+            g.setColor(c(0xffffff, 0.55)); g.setStroke(new BasicStroke(2));
+            g.drawLine(-6, 0, 6, 0); g.drawLine(2, -4, 6, 0); g.drawLine(6, 0, 2, 4);
+            g.setStroke(new BasicStroke(1));
+            g.setTransform(saved);
+        }
     }
 
     /* a volcano; when it's about to erupt it shakes, glows and smokes */
@@ -277,14 +313,13 @@ public class WorldArt {
     }
 
     static void preview(Graphics2D g, int n, int cx, int cy, int cw, long now) {
-        String sample = new String[]{"", "..~~=..#....", ".._T..__....", "..T.o.=.....", "..LV..#.....", ".==#.T......", "..O.#......."}[n];
+        String sample = new String[]{"", "..~~=..#....", ".._T..__....", "..T.o.=.....", "..LV..#.....", "<<<<<<>>>>>>", "..O.#......."}[n];
         Shape clip = g.getClip();
         g.clipRect(cx, cy, cw, 74);
         for (int i = 0; i < sample.length(); i++) {
             char t = sample.charAt(i);
             int tx = cx + 4 + (i % 6) * 31, ty = cy + 4 + (i / 6) * 34;
-            if (n == 5 && t == '=') { g.setColor(c(0x3a3a3a)); g.fillRect(tx, ty, TILE, TILE); }
-            else if (t == 'V') { g.setColor(SKY[3]); g.fillRect(tx, ty, TILE, TILE); volcano(g, -9, -9, tx, ty, now); }
+            if (t == 'V') { g.setColor(SKY[3]); g.fillRect(tx, ty, TILE, TILE); volcano(g, -9, -9, tx, ty, now); }
             else tile(g, n, t, 100 + i, 100 + i / 6, tx, ty, now);
         }
         g.setClip(clip);

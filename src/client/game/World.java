@@ -92,12 +92,61 @@ public class World {
     private static final ArrayList<Fx> effects = new ArrayList<>();
     private static java.util.HashSet<String> hot = new java.util.HashSet<>();
 
+    // single player, multiplayer, or the menu (the server's Rooms.java)
+    private static String mode = "MENU";
+    private static int menuLobby;
+    private static boolean menuRunning;
+    private static final java.util.LinkedHashMap<Integer, Character> roster = new java.util.LinkedHashMap<>();   // R ready, N not, S spectating
+
+    /** "MENU <in the lobby> <1 if a game is on>", "SOLO" or "MULTI": whichever it is, the old world is gone */
+    public static synchronized void setMode(String[] m) {
+        mode = m[0];
+        if (mode.equals("MENU")) {
+            menuLobby = m.length > 1 ? Integer.parseInt(m[1]) : 0;
+            menuRunning = m.length > 2 && m[2].equals("1");
+        }
+        map = null;
+        players.clear();
+        me = -1;
+        phase = "IDLE";
+        bubbling.clear();
+        lava.clear();
+        aliveMap.clear();
+        over = null;
+        diedAt = 0;
+        npcs.clear();
+        effects.clear();
+        hot.clear();
+        stone.clear();
+        hotSince.clear();
+        roster.clear();
+    }
+
+    public static synchronized void setRoster(String list) {
+        roster.clear();
+        if (!list.equals("NONE"))
+            for (String e : list.split(";")) {
+                String[] kv = e.split(":");
+                if (kv.length == 2)
+                    roster.put(Integer.parseInt(kv[0]), kv[1].charAt(0));
+            }
+    }
+
+    public static synchronized String mode() { return mode; }
+    public static synchronized int menuLobby() { return menuLobby; }
+    public static synchronized boolean menuRunning() { return menuRunning; }
+    public static synchronized java.util.Map<Integer, Character> roster() { return new java.util.LinkedHashMap<>(roster); }
+    public static synchronized char rosterOf(int id) { Character c = roster.get(id); return c == null ? ' ' : c; }
+    public static synchronized String nameOf(int id) { Player p = players.get(id); return p == null ? "?" : p.name; }
+
     public static synchronized void setWorld(int n, long step) {
         worldN = n;
         stepMs = step;
         npcs.clear();
         effects.clear();
         hot.clear();
+        stone.clear();
+        hotSince.clear();
     }
 
     public static synchronized int worldN() { return worldN; }
@@ -149,15 +198,33 @@ public class World {
         return null;
     }
 
-    public static synchronized void setHot(String list) {
-        hot = new java.util.HashSet<>();
+    private static java.util.HashSet<String> stone = new java.util.HashSet<>();
+    private static final HashMap<String, Long> hotSince = new HashMap<>();
+
+    /** "<eruption lava> <stone>", each x,y;x,y;... or NONE */
+    public static synchronized void setHot(String data) {
+        String[] m = data.split(" ");
+        hot = tiles(m[0]);
+        stone = tiles(m.length > 1 ? m[1] : "NONE");
+        long now = System.currentTimeMillis();
+        for (String k : hot)
+            hotSince.putIfAbsent(k, now);
+        hotSince.keySet().retainAll(hot);
+    }
+
+    private static java.util.HashSet<String> tiles(String list) {
+        java.util.HashSet<String> s = new java.util.HashSet<>();
         if (!list.equals("NONE"))
             for (String xy : list.split(";"))
                 if (!xy.isEmpty())
-                    hot.add(xy);
+                    s.add(xy);
+        return s;
     }
 
     public static synchronized boolean hot(int x, int y) { return hot.contains(x + "," + y); }
+    /** eruption lava that landed in the last moment and a half: still bright */
+    public static synchronized boolean freshHot(int x, int y) { Long t = hotSince.get(x + "," + y); return t != null && System.currentTimeMillis() - t < 1500; }
+    public static synchronized boolean stone(int x, int y) { return stone.contains(x + "," + y); }
     public static synchronized String deathCause() { return deathCause; }
 
     public static synchronized void setPhase(String p, int r, long ms, int a, int n) {
@@ -287,5 +354,9 @@ public class World {
         npcs.clear();
         effects.clear();
         hot.clear();
+        stone.clear();
+        hotSince.clear();
+        mode = "MENU";
+        roster.clear();
     }
 }

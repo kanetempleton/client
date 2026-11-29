@@ -48,6 +48,12 @@ public class Game extends ClientState {
         long now = System.currentTimeMillis();
         double dt = Math.min(0.1, (now - lastFrame) / 1000.0);
         lastFrame = now;
+        Lobby.clearHits();
+        if (World.mode().equals("MENU")) {   // after logging in: single player or multiplayer
+            Lobby.menu((Graphics2D) g, now);
+            drawChat(g, now);
+            return;
+        }
 
         // top bar: the game on the left, you on the right
         g.setColor(new Color(0x111111));
@@ -85,8 +91,12 @@ public class Game extends ClientState {
                 for (int x = 0; x < World.width(); x++) {
                     int px = x * TILE, py = MAP_Y + y * TILE;
                     WorldArt.tile((Graphics2D) g, wn, World.tile(x, y), x, y, px, py, now);
-                    if (World.lava(x, y) || World.hot(x, y))
-                        drawLava(g, px, py, x, y, now);
+                    if (World.lava(x, y) || World.freshHot(x, y))
+                        drawLava(g, px, py, x, y, now);                        // fresh eruption lava is bright...
+                    else if (World.hot(x, y))
+                        WorldArt.river((Graphics2D) g, x, y, px, py, now);     // ...then it crusts over
+                    else if (World.stone(x, y))
+                        WorldArt.stone((Graphics2D) g, x, y, px, py);
                     else if (World.bubbling(x, y))
                         drawBubbles(g, px, py, x, y, now);
                 }
@@ -108,7 +118,7 @@ public class Game extends ClientState {
             p.dx = glide(p.dx, p.x, dt, speed);
             p.dy = glide(p.dy, p.y, dt, speed);
             int px = (int) Math.round(p.dx * TILE), py = MAP_Y + (int) Math.round(p.dy * TILE);
-            boolean ghost = showing && !World.isAlive(p.id);
+            boolean ghost = showing && !World.isAlive(p.id) || World.rosterOf(p.id) == 'S';
             g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, ghost ? 0.35f : 1f));
             if (Assets.alien != null)
                 g.drawImage(Assets.alien, px, py, TILE, TILE, null);
@@ -140,6 +150,13 @@ public class Game extends ClientState {
         if (phase.equals("PICK"))
             WorldArt.picker((Graphics2D) g, now);
 
+        if (World.mode().equals("MULTI") && (phase.equals("WAIT") || phase.equals("LOBBY") || phase.equals("IDLE")))
+            Lobby.lobby((Graphics2D) g);
+        drawChat(g, now);
+        Lobby.menuButton((Graphics2D) g);
+    }
+
+    private void drawChat(Graphics g, long now) {
         // chat
         g.setColor(new Color(0x0b0b0b));
         g.fillRect(0, CHAT_Y, 800, 600 - CHAT_Y);
@@ -163,6 +180,7 @@ public class Game extends ClientState {
     private static String deathText(String cause) {
         switch (cause) {
             case "ERUPTION": return "CAUGHT IN THE ERUPTION";
+            case "CAR": return "CRUSHED BY A CAR";
             case "SNAKE": return "BITTEN BY A SNAKE";
             case "ALIEN": return "SLICED BY AN ALIEN";
             case "LASER": return "ZAPPED BY A LASER";
@@ -174,6 +192,9 @@ public class Game extends ClientState {
         long secs = (World.msLeft() + 999) / 1000;
         switch (phase) {
             case "PICK": return new String[]{"Pick a world", "ffd27a"};
+            case "WAIT":
+                char r = World.rosterOf(World.me());
+                return r == 'S' ? new String[]{"Spectating", "4fc3f7"} : new String[]{r == 'R' ? "Ready. Waiting for the others..." : "Click Ready when you are", "ffd27a"};
             case "LOBBY": return new String[]{"Next game in " + secs + "...", "ffd27a"};
             case "READY": return alive ? new String[]{"Watch the floor...", "ffffff"} : new String[]{"Spectating", "9a9a9a"};
             case "BUBBLE": return alive ? new String[]{"Remember the bubbling tiles!", "ffb347"} : new String[]{"Spectating", "9a9a9a"};
@@ -291,6 +312,10 @@ public class Game extends ClientState {
             case KeyEvent.VK_LEFT: dir = "W"; break;
             case KeyEvent.VK_RIGHT: dir = "E"; break;
             case KeyEvent.VK_ENTER: chatting = true; return;
+            case KeyEvent.VK_ESCAPE:
+                if (!World.mode().equals("MENU"))
+                    Main.serverClient.outputHandler.sendMessage(Packet.MODE, "MENU");
+                return;
             default:
                 if (code >= KeyEvent.VK_1 && code <= KeyEvent.VK_6 && World.phase().equals("PICK")) {
                     Main.serverClient.outputHandler.sendMessage(Packet.PICK, "" + (code - KeyEvent.VK_0));
@@ -306,6 +331,8 @@ public class Game extends ClientState {
 
     /* click(x, y): picking a world */
     public void click(int x, int y) {
+        if (Lobby.click(x, y))
+            return;
         int n = WorldArt.cardAt(x, y);
         if (n > 0 && World.phase().equals("PICK"))
             Main.serverClient.outputHandler.sendMessage(Packet.PICK, "" + n);

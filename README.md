@@ -62,7 +62,8 @@ src/client/
   OutputHandler.java       sending
   game/GameClient.java     the window and render loop
   game/World.java          the map, players, chat and game state the server has sent (2026)
-  game/state/              Login and Game: the two screens; WorldArt draws the six worlds (2026)
+  game/state/              Login and Game: the two screens; WorldArt draws the six worlds, Lobby the menu and
+                           the multiplayer lobby (2026)
   game/gfx/                Assets, Button, ButtonHandler
   game/input/              KeyManager, MouseManager
 res/assets/buttons/        the button images (4.png, Guest, is from 2026)
@@ -81,10 +82,14 @@ web/                       the browser port: index.html, game.js, buttons/
 - **The Floor Is Lava:** a title screen, a status bar, bubbling and lava tiles, dead players and spectators as
   ghosts, and the results, with a congratulations banner and confetti when you set the world record.
 - **Six worlds** (`game/state/WorldArt.java`): snow and ice, sand, cacti and snake burrows, ash, lava rivers and
-  volcanoes, a city with buildings, roads and cars, and the moon with craters, the Earth in the sky and aliens.
+  volcanoes (eruption lava crusts over, then hardens into stone), a city with buildings, two-lane one-way roads
+  and cars, and the moon with craters, the Earth in the sky and aliens.
   Volcanoes shake and smoke before they erupt, burrows rattle before a snake comes out, and an alien's aim shows
   as a dashed red line before its laser fires. Playing alone, you pick the world from a screen of six cards
   (click one, or press 1 to 6).
+- **Single player or multiplayer** (`game/state/Lobby.java`): after logging in, a menu with the two. The
+  multiplayer lobby lists who's there and who's ready, with Ready and Spectate buttons; the game starts when
+  everyone playing is ready. A Menu button (or Esc) goes back to the menu.
 - **Logging in:** a Guest button that needs no account, and the username and password are two labelled boxes:
   click one to type in it. Enter goes from the username to the password, and from the password logs you in.
 - **CPU.** The render loop, the key polling thread and the network loop each ran flat out. They now pace themselves.

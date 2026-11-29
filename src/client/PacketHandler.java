@@ -79,6 +79,12 @@ public class PacketHandler {
         else if (type.equals(Packet.FX)) {
             World.fx(data.split(" "));
         }
+        else if (type.equals(Packet.MODE)) {          // "MENU <in lobby> <game on>", "SOLO" or "MULTI"
+            World.setMode(data.trim().split(" "));
+        }
+        else if (type.equals(Packet.ROSTER)) {        // "<player id>:<R|N|S>;..." or "NONE"
+            World.setRoster(data.trim());
+        }
         else if (type.equals(Packet.HOT)) {
             World.setHot(data.trim());
         }

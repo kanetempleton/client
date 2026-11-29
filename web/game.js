@@ -61,7 +61,8 @@
     function leaveWorld() {
         map = null; players = {}; me = -1; chatLog = []; typing = false; chatText = ''; held = null;
         bubbling = {}; burning = {}; aliveMap = {}; over = null; diedAt = 0; confetti = [];
-        npcs = {}; rumbles = []; rattles = []; aims = []; zaps = []; hotSet = {}; worldN = 1; stepMs = 110; lava.phase = 'IDLE';
+        npcs = {}; rumbles = []; rattles = []; aims = []; zaps = []; hotSet = {}; stoneSet = {}; hotSince = {}; worldN = 1; stepMs = 110; lava.phase = 'IDLE';
+        mode = 'MENU'; roster = {};
         document.body.classList.remove('in-game');
     }
 
@@ -149,6 +150,11 @@
             say(w[0], w.slice(1).join(' '));
         } else if (type === 'PHASE' || type === 'TILES' || type === 'ALIVE' || type === 'OVER') {
             lavaPacket(type, w, body);
+        } else if (type === 'MODE') {
+            modePacket(w);
+        } else if (type === 'ROSTER') {
+            roster = {};
+            if (w[0] !== 'NONE') w[0].split(';').forEach(function (e) { var kv = e.split(':'); roster[kv[0]] = kv[1]; });
         } else if (type === 'WORLD' || type === 'NPC' || type === 'FX' || type === 'HOT') {
             hazardPacket(type, w);
         } else if (type === 'DCONNECT') {
@@ -190,16 +196,18 @@
     var worldN = 1, stepMs = 110;
     var npcs = {};                          // npc id -> {kind, x, y, dir, dx, dy}
     var rumbles = [], rattles = [], aims = [], zaps = [];
-    var hotSet = {};                        // eruption lava: "x,y" -> true
+    var hotSet = {};                        // eruption lava: "x,y" -> true (it stays 3 rounds)
+    var stoneSet = {};                      // ...and the stone it hardens into (3 more rounds)
+    var hotSince = {};                      // when each bit of eruption lava landed, to show it bright at first
     var deathCause = '';
     var CAR_COLORS = ['#e53935', '#1e88e5', '#fdd835', '#43a047', '#fb8c00', '#8e24aa', '#ffffff', '#00acc1'];
-    var CAUSES = { LAVA: 'YOU FELL IN THE LAVA', RIVER: 'YOU FELL IN THE LAVA', ERUPTION: 'CAUGHT IN THE ERUPTION', SNAKE: 'BITTEN BY A SNAKE', ALIEN: 'SLICED BY AN ALIEN', LASER: 'ZAPPED BY A LASER' };
+    var CAUSES = { CAR: 'CRUSHED BY A CAR', LAVA: 'YOU FELL IN THE LAVA', RIVER: 'YOU FELL IN THE LAVA', ERUPTION: 'CAUGHT IN THE ERUPTION', SNAKE: 'BITTEN BY A SNAKE', ALIEN: 'SLICED BY AN ALIEN', LASER: 'ZAPPED BY A LASER' };
 
     function hazardPacket(type, w) {
         var now = Date.now();
         if (type === 'WORLD') {
             worldN = parseInt(w[0], 10) || 1; stepMs = parseInt(w[2], 10) || 110;
-            npcs = {}; rumbles = []; rattles = []; aims = []; zaps = []; hotSet = {};
+            npcs = {}; rumbles = []; rattles = []; aims = []; zaps = []; hotSet = {}; stoneSet = {}; hotSince = {};
         } else if (type === 'NPC') {
             if (w[1] === 'GONE') { delete npcs[w[0]]; return; }
             var x = parseInt(w[2], 10), y = parseInt(w[3], 10), n = npcs[w[0]];
@@ -213,6 +221,9 @@
             else if (w[0] === 'ZAP') { fx.dir = w[3]; fx.len = parseInt(w[4], 10); fx.until = now + 350; zaps.push(fx); aims = aims.filter(function (a) { return a.x !== fx.x || a.y !== fx.y; }); }
         } else if (type === 'HOT') {
             hotSet = w[0] === 'NONE' ? {} : tileSet(w[0]);
+            stoneSet = !w[1] || w[1] === 'NONE' ? {} : tileSet(w[1]);
+            Object.keys(hotSet).forEach(function (k) { if (!hotSince[k]) hotSince[k] = now; });
+            Object.keys(hotSince).forEach(function (k) { if (!hotSet[k]) delete hotSince[k]; });
         }
     }
 
@@ -233,6 +244,7 @@
         var ground = { 2: '#e8eef5', 3: '#e2c27d', 4: '#3b3330', 5: '#a3a3a3', 6: '#8d8d8d' }[W];
         g.fillStyle = ground;
         g.fillRect(px, py, TILE, TILE);
+        if ('<>^v+'.indexOf(t) >= 0) { drawLane(t, x, y, px, py); return; }
         if (t === '.') {
             if (W === 2) { g.fillStyle = '#ffffff'; if (h % 3 === 0) g.fillRect(px + h % 24 + 3, py + (h >> 3) % 24 + 3, 2, 2); }
             else if (W === 3) { g.strokeStyle = '#d4ae62'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(px + 4, py + 12 + h % 8); g.quadraticCurveTo(px + 16, py + 6 + h % 8, px + 28, py + 12 + h % 8); g.stroke(); }
@@ -282,11 +294,7 @@
                 g.fillStyle = '#ffffff'; g.beginPath(); g.moveTo(px + 16, py + 2); g.lineTo(px + 21, py + 11); g.lineTo(px + 11, py + 11); g.fill();
             }
         } else if (t === 'L') {                            // a lava river: always hot, darker and crusted, so the round's lava stands out
-            g.fillStyle = '#8a1c00'; g.fillRect(px, py, TILE, TILE);
-            var f = (now / 60 + y * 11) % TILE;
-            g.fillStyle = '#e65100'; g.fillRect(px, py + (f + 4) % TILE, TILE, 3); g.fillRect(px, py + (f + 19) % TILE, TILE, 2);
-            g.fillStyle = '#3e1000'; g.fillRect(px + h % 16, py + (h >> 3) % 18, 11, 7); g.fillRect(px + (h >> 5) % 18, py + (h >> 9) % 20 + 6, 8, 5);
-            g.fillStyle = 'rgba(255, 171, 0, ' + (0.5 + 0.4 * Math.sin(now / 300 + h)) + ')'; g.fillRect(px + (h >> 2) % 24 + 2, py + (h >> 6) % 24 + 2, 3, 3);
+            drawRiver(px, py, x, y, now);
         } else if (t === 'V') {                            // a volcano
             var r = rumbleAt(x, y, now), sx = r ? Math.sin(now / 25) * 2.5 : 0;
             g.fillStyle = '#5d4037'; g.beginPath(); g.moveTo(px - 2 + sx, py + 32); g.lineTo(px + 11 + sx, py + 3); g.lineTo(px + 21 + sx, py + 3); g.lineTo(px + 34 + sx, py + 32); g.fill();
@@ -313,6 +321,41 @@
         } else if (t === 'O') {                            // a crater
             g.fillStyle = '#6f6f6f'; g.beginPath(); g.arc(px + 16, py + 16, 14, 0, Math.PI * 2); g.fill();
             g.fillStyle = '#4a4a4a'; g.beginPath(); g.arc(px + 17, py + 17, 10, 0, Math.PI * 2); g.fill();
+        }
+    }
+
+    function drawRiver(px, py, x, y, now) {
+        var h = hash(x, y);
+        g.fillStyle = '#8a1c00'; g.fillRect(px, py, TILE, TILE);
+        var f = (now / 60 + y * 11) % TILE;
+        g.fillStyle = '#e65100'; g.fillRect(px, py + (f + 4) % TILE, TILE, 3); g.fillRect(px, py + (f + 19) % TILE, TILE, 2);
+        g.fillStyle = '#3e1000'; g.fillRect(px + h % 16, py + (h >> 3) % 18, 11, 7); g.fillRect(px + (h >> 5) % 18, py + (h >> 9) % 20 + 6, 8, 5);
+        g.fillStyle = 'rgba(255, 171, 0, ' + (0.5 + 0.4 * Math.sin(now / 300 + h)) + ')'; g.fillRect(px + (h >> 2) % 24 + 2, py + (h >> 6) % 24 + 2, 3, 3);
+    }
+
+    // eruption lava that has hardened: a lump of dark stone nobody can walk through
+    function drawStone(px, py, x, y) {
+        var h = hash(x, y);
+        g.fillStyle = '#1c1a19'; g.fillRect(px, py, TILE, TILE);
+        g.fillStyle = '#3d3936'; g.beginPath(); g.moveTo(px + 3, py + 28); g.lineTo(px + 6 + h % 4, py + 6); g.lineTo(px + 20, py + 3); g.lineTo(px + 29, py + 10 + h % 5); g.lineTo(px + 28, py + 28); g.fill();
+        g.fillStyle = '#57514d'; g.fillRect(px + 9, py + 8, 9, 4);
+        g.strokeStyle = '#120f0e'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(px + 10, py + 27); g.lineTo(px + 15, py + 17); g.lineTo(px + 22, py + 15); g.stroke();
+    }
+
+    // a city road: asphalt, a double yellow line between its two lanes, and arrows the way each lane goes
+    function drawLane(t, x, y, px, py) {
+        g.fillStyle = '#3a3a3a'; g.fillRect(px, py, TILE, TILE);
+        g.fillStyle = '#f2c94c';
+        if (t === '<') g.fillRect(px, py + 30, TILE, 2);
+        else if (t === '>') g.fillRect(px, py, TILE, 2);
+        else if (t === 'v') g.fillRect(px + 30, py, 2, TILE);
+        else if (t === '^') g.fillRect(px, py, 2, TILE);
+        if (t !== '+' && (x + y) % 3 === 0) {
+            var ang = { '>': 0, 'v': Math.PI / 2, '<': Math.PI, '^': -Math.PI / 2 }[t];
+            g.save(); g.translate(px + 16, py + 16); g.rotate(ang);
+            g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = 2;
+            g.beginPath(); g.moveTo(-6, 0); g.lineTo(6, 0); g.moveTo(2, -4); g.lineTo(6, 0); g.lineTo(2, 4); g.stroke();
+            g.restore();
         }
     }
 
@@ -412,12 +455,11 @@
     // a little picture of each world for its card
     function drawPreview(n, cx, cy, cw, now) {
         var saveW = worldN; worldN = n;
-        var sample = { 1: '..~~=..#', 2: '.._T..__', 3: '..T.o.=.', 4: '..LV..#.', 5: '.==#.T..', 6: '..O.#...' }[n];
+        var sample = { 1: '..~~=..#', 2: '.._T..__', 3: '..T.o.=.', 4: '..LV..#.', 5: '<<<<<<>>>>>>', 6: '..O.#...' }[n];
         g.save(); g.beginPath(); g.rect(cx, cy, cw, 74); g.clip();
         for (var i = 0; i < sample.length; i++) {
             var t = sample.charAt(i), tx = cx + 4 + (i % 6) * 31, ty = cy + 4 + Math.floor(i / 6) * 34;
-            if (n === 5 && t === '=') { g.fillStyle = '#3a3a3a'; g.fillRect(tx, ty, TILE, TILE); }
-            else drawTile(t, 100 + i, 100, tx, ty, now);
+            drawTile(t, 100 + i, 100, tx, ty, now);
         }
         for (i = sample.length; i < 12; i++) drawTile('.', 100 + i, 101, cx + 4 + (i % 6) * 31, cy + 4 + Math.floor(i / 6) * 34, now);
         g.restore();
@@ -431,6 +473,116 @@
             if (Math.abs(d) > 2 || Math.abs(d) <= stepLen) p['d' + a] = p[a];
             else p['d' + a] += d > 0 ? stepLen : -stepLen;
         });
+    }
+
+    // ---- single player, multiplayer, and the lobby (2026) ----
+    var mode = 'MENU', menuInfo = { lobby: 0, running: false };
+    var roster = {};                        // player id -> 'R' ready, 'N' not yet, 'S' spectating
+    var hits = [];                          // clickable things drawn this frame: {x, y, w, h, act}
+
+    function modePacket(w) {
+        if (w[0] === 'MENU') {
+            mode = 'MENU'; menuInfo = { lobby: parseInt(w[1], 10) || 0, running: w[2] === '1' };
+            clearWorld();
+        } else {
+            mode = w[0]; clearWorld();
+        }
+    }
+
+    function clearWorld() {
+        map = null; players = {}; me = -1; held = null; roster = {};
+        bubbling = {}; burning = {}; aliveMap = {}; over = null; diedAt = 0; confetti = [];
+        npcs = {}; rumbles = []; rattles = []; aims = []; zaps = []; hotSet = {}; stoneSet = {}; hotSince = {};
+        lava.phase = 'IDLE';
+    }
+
+    function hit(x, y, w, h, act) { hits.push({ x: x, y: y, w: w, h: h, act: act }); }
+
+    function button(label, x, y, w, h, fill, act, textColor) {
+        g.fillStyle = fill; g.fillRect(x, y, w, h);
+        g.strokeStyle = 'rgba(0,0,0,0.5)'; g.lineWidth = 2; g.strokeRect(x, y, w, h);
+        g.fillStyle = textColor || '#1a1a1a'; g.textAlign = 'center';
+        fitText(label, x + w / 2, y + h / 2 + (touch ? 8 : 6), touch ? 24 : 18, w - 10, 'bold');
+        g.textAlign = 'left';
+        hit(x, y, w, h, act);
+    }
+
+    // after logging in: alone, or with everyone else
+    function drawMenu(now) {
+        for (var x = 0; x < 25; x++) drawLava(x * 32, 460, x, 0, now);
+        g.textAlign = 'center';
+        var grad = g.createLinearGradient(0, 60, 0, 150);
+        grad.addColorStop(0, '#ffe082'); grad.addColorStop(1, '#d50000');
+        g.fillStyle = grad;
+        g.font = 'bold 54px Impact, "Arial Black", Arial, sans-serif';
+        g.fillText('THE FLOOR IS LAVA', 400, 130);
+        g.textAlign = 'left';
+        var cards = [
+            { t: 'Single player', d: 'Pick one of six worlds and go for its record.', act: function () { send('MODE', 'SOLO'); }, c: '#ff9800' },
+            { t: 'Multiplayer', d: menuInfo.running ? 'A game is on: you\'ll watch it, then play the next one.' : (menuInfo.lobby ? menuInfo.lobby + (menuInfo.lobby === 1 ? ' player' : ' players') + ' in the lobby.' : 'Nobody in the lobby yet. Go in and wait.'), act: function () { send('MODE', 'MULTI'); }, c: '#ff5a1f' }
+        ];
+        cards.forEach(function (c, i) {
+            var cx = 80 + i * 330, cy = 200, cw = 310, ch = 220;
+            g.fillStyle = '#1a1a1a'; g.fillRect(cx, cy, cw, ch);
+            g.strokeStyle = c.c; g.lineWidth = 3; g.strokeRect(cx, cy, cw, ch);
+            g.fillStyle = c.c; g.textAlign = 'center';
+            fitText(c.t, cx + cw / 2, cy + 70, touch ? 40 : 34, cw - 20, 'bold');
+            g.fillStyle = '#cfcfcf';
+            wrap(c.d, cx + cw / 2, cy + 115, cw - 40, touch ? 21 : 16);
+            g.fillStyle = c.c; g.fillRect(cx + 60, cy + ch - 56, cw - 120, 40);
+            g.fillStyle = '#1a1a1a'; fitText('Play', cx + cw / 2, cy + ch - 29, touch ? 24 : 20, cw - 140, 'bold');
+            g.textAlign = 'left';
+            hit(cx, cy, cw, ch, c.act);
+        });
+    }
+
+    // centred text over as many lines as it needs
+    function wrap(text, x, y, maxW, size) {
+        g.font = size + 'px Dialog, Arial, sans-serif';
+        var words = text.split(' '), line = '', lineH = size * 1.3;
+        words.forEach(function (w) {
+            var t = line ? line + ' ' + w : w;
+            if (g.measureText(t).width > maxW && line) { g.fillText(line, x, y); y += lineH; line = w; }
+            else line = t;
+        });
+        if (line) g.fillText(line, x, y);
+    }
+
+    // the multiplayer lobby: who's here, who's ready, and your buttons
+    function drawLobby(now) {
+        var ids = Object.keys(roster), mine = roster[me];
+        var bx = 90, bw = 620, bh = touch ? 214 : 196, by = CHAT_Y - bh - 10;
+        g.fillStyle = 'rgba(0, 0, 0, 0.85)'; g.fillRect(bx, by, bw, bh);
+        g.strokeStyle = '#ff5a1f'; g.lineWidth = 3; g.strokeRect(bx, by, bw, bh);
+        var players2 = ids.filter(function (id) { return roster[id] !== 'S'; }), ready = players2.filter(function (id) { return roster[id] === 'R'; });
+        g.fillStyle = '#ffd27a';
+        fitText('Multiplayer lobby', bx + 16, by + 30, touch ? 26 : 20, 300, 'bold');
+        g.fillStyle = '#cfcfcf'; g.textAlign = 'right';
+        var msg = lava.phase === 'LOBBY' ? 'Everyone\'s ready. Starting in ' + secsLeft() + '...'
+            : players2.length < 2 ? 'Waiting for another player...' : ready.length + ' of ' + players2.length + ' ready';
+        fitText(msg, bx + bw - 16, by + 30, touch ? 20 : 15, 300);
+        g.textAlign = 'left';
+        // the roster, two columns
+        ids.slice(0, 8).forEach(function (id, i) {
+            var p = players[id], st = roster[id], x = bx + 16 + (i % 2) * 300, y = by + 60 + Math.floor(i / 2) * (touch ? 26 : 22);
+            g.fillStyle = st === 'R' ? '#66bb6a' : st === 'S' ? '#4fc3f7' : '#9a9a9a';
+            fitText(st === 'R' ? 'Ready' : st === 'S' ? 'Watching' : 'Not ready', x, y, touch ? 17 : 13, 90, 'bold');
+            g.fillStyle = id === me ? 'white' : '#ffe27a';
+            fitText(p ? p.name : '?', x + 92, y, touch ? 19 : 15, 190);
+        });
+        if (ids.length > 8) { g.fillStyle = '#9a9a9a'; fitText('and ' + (ids.length - 8) + ' more', bx + 16, by + 60 + 4 * (touch ? 26 : 22), 13, 200); }
+        // your buttons
+        var y0 = by + bh - (touch ? 56 : 50), h = touch ? 46 : 40;
+        if (mine !== 'S')
+            button(mine === 'R' ? 'Not ready' : 'Ready', bx + 16, y0, 200, h, mine === 'R' ? '#9e9e9e' : '#66bb6a', function () { send('READY', mine === 'R' ? '0' : '1'); });
+        button(mine === 'S' ? 'Play instead' : 'Spectate', bx + 230, y0, 200, h, '#4fc3f7', function () { send('SPECTATE', mine === 'S' ? '0' : '1'); });
+        g.fillStyle = '#9a9a9a';
+        if (mine === 'S') fitText('You\'re watching the next game.', bx + 16, y0 + h / 2 + 5, touch ? 17 : 13, 200);
+    }
+
+    // back to the menu, from anywhere
+    function drawMenuButton() {
+        button('Menu', 700, CHAT_Y + 8, 92, touch ? 40 : 32, '#444', function () { send('MODE', 'MENU'); }, 'white');
     }
 
     function lavaPacket(type, w, body) {
@@ -470,6 +622,7 @@
         var mine = aliveMap[me];
         switch (lava.phase) {
             case 'PICK': return { t: 'Pick a world', c: '#ffd27a' };
+            case 'WAIT': return roster[me] === 'S' ? { t: 'Spectating', c: '#4fc3f7' } : { t: roster[me] === 'R' ? 'Ready. Waiting for the others...' : 'Click Ready when you are', c: '#ffd27a' };
             case 'LOBBY': return { t: 'Next game in ' + secsLeft() + '...', c: '#ffd27a' };
             case 'READY': return { t: mine ? 'Watch the floor...' : 'Spectating', c: mine ? '#ffffff' : '#9a9a9a' };
             case 'BUBBLE': return { t: mine ? 'Remember the bubbling tiles!' : 'Spectating', c: mine ? '#ffb347' : '#9a9a9a' };
@@ -482,6 +635,8 @@
 
     function renderGame(dt) {
         var now = Date.now();
+        hits = [];
+        if (mode === 'MENU') { drawMenu(now); drawChat(); return; }
         // top bar: the game on the left, you on the right
         g.fillStyle = '#111';
         g.fillRect(0, 0, 800, MAP_Y);
@@ -508,7 +663,9 @@
                 for (var x = 0; x < mapW; x++) {
                     var t = map.charAt(y * mapW + x), px = x * TILE, py = MAP_Y + y * TILE, key = x + ',' + y;
                     drawTile(t, x, y, px, py, now);
-                    if (burning[key] || hotSet[key]) drawLava(px, py, x, y, now);
+                    if (burning[key] || hotSet[key] && now - hotSince[key] < 1500) drawLava(px, py, x, y, now);   // fresh eruption lava is bright...
+                    else if (hotSet[key]) drawRiver(px, py, x, y, now);                                            // ...then it crusts over
+                    else if (stoneSet[key]) drawStone(px, py, x, y);
                     else if (bubbling[key]) drawBubbles(px, py, x, y, now);
                 }
             }
@@ -527,7 +684,7 @@
             var p = players[id];
             glide(p, dt, Math.max(4.4, 1000 / stepMs) * 1.1 + (worldN === 2 ? 3 : 0));
             var px = p.dx * TILE, py = MAP_Y + p.dy * TILE;
-            g.globalAlpha = (inGame() || lava.phase === 'OVER') && !aliveMap[id] ? 0.35 : 1;
+            g.globalAlpha = (inGame() || lava.phase === 'OVER') && !aliveMap[id] || roster[id] === 'S' ? 0.35 : 1;
             if (alien.naturalWidth) g.drawImage(alien, px, py, TILE, TILE);
             else { g.fillStyle = '#4060ff'; g.fillRect(px + 6, py + 6, 20, 20); }
             g.fillStyle = 'rgba(0,0,0,0.75)';
@@ -551,6 +708,12 @@
 
         if (over && lava.phase === 'OVER') drawOver(dt, now);
         if (lava.phase === 'PICK') drawPicker(now);
+        if (mode === 'MULTI' && (lava.phase === 'WAIT' || lava.phase === 'LOBBY' || lava.phase === 'IDLE')) drawLobby(now);
+        drawChat();
+        drawMenuButton();
+    }
+
+    function drawChat() {
 
         // chat
         g.fillStyle = '#0b0b0b';
@@ -758,6 +921,12 @@
             var b = buttons[i];
             if (b.visible && x >= b.x && x <= b.x + 100 && y >= b.y && y <= b.y + 60) { kbd.blur(); click(i); return; }
         }
+        if (screen === 'game') {
+            for (var k = hits.length - 1; k >= 0; k--) {
+                var hb = hits[k];
+                if (x >= hb.x && x <= hb.x + hb.w && y >= hb.y && y <= hb.y + hb.h) { hb.act(); return; }
+            }
+        }
         if (screen === 'game' && lava.phase === 'PICK') {
             for (i = 0; i < pickCards.length; i++) {
                 var c = pickCards[i];
@@ -855,6 +1024,7 @@
                 return;
             }
             if (key === 'Enter') { startChat(); e.preventDefault(); return; }
+            if (key === 'Escape' && mode !== 'MENU') { send('MODE', 'MENU'); e.preventDefault(); return; }
             if (lava.phase === 'PICK' && /^[1-6]$/.test(key)) { send('PICK', key); e.preventDefault(); return; }
             var dir = DIRS[key.toLowerCase()];
             if (dir) {

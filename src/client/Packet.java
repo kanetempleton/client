@@ -36,6 +36,10 @@ public class Packet {
     public static final String HOT = "HOT";
     public static final String PICK = "PICK";
     public static final String GUEST = "GUEST";
+    public static final String MODE = "MODE";       // single player, multiplayer, the menu (2026)
+    public static final String READY = "READY";
+    public static final String SPECTATE = "SPECTATE";
+    public static final String ROSTER = "ROSTER";
     
     private String packetType,packetData;
     private int packetID;
