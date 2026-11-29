@@ -85,6 +85,9 @@ public class PacketHandler {
         else if (type.equals(Packet.ROSTER)) {        // "<player id>:<R|N|S>;..." or "NONE"
             World.setRoster(data.trim());
         }
+        else if (type.equals(Packet.VOTES)) {         // "<player id>:<world 1-6>;..." or "NONE"
+            World.setVotes(data.trim());
+        }
         else if (type.equals(Packet.HOT)) {
             World.setHot(data.trim());
         }

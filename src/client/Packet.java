@@ -40,6 +40,7 @@ public class Packet {
     public static final String READY = "READY";
     public static final String SPECTATE = "SPECTATE";
     public static final String ROSTER = "ROSTER";
+    public static final String VOTES = "VOTES";
     
     private String packetType,packetData;
     private int packetID;

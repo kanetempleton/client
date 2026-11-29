@@ -62,7 +62,7 @@
         map = null; players = {}; me = -1; chatLog = []; typing = false; chatText = ''; held = null;
         bubbling = {}; burning = {}; aliveMap = {}; over = null; diedAt = 0; confetti = [];
         npcs = {}; rumbles = []; rattles = []; aims = []; zaps = []; hotSet = {}; stoneSet = {}; hotSince = {}; worldN = 1; stepMs = 110; lava.phase = 'IDLE';
-        mode = 'MENU'; roster = {};
+        mode = 'MENU'; roster = {}; votes = {};
         document.body.classList.remove('in-game');
     }
 
@@ -155,6 +155,9 @@
         } else if (type === 'ROSTER') {
             roster = {};
             if (w[0] !== 'NONE') w[0].split(';').forEach(function (e) { var kv = e.split(':'); roster[kv[0]] = kv[1]; });
+        } else if (type === 'VOTES') {
+            votes = {};
+            if (w[0] !== 'NONE') w[0].split(';').forEach(function (e) { var kv = e.split(':'); votes[kv[0]] = parseInt(kv[1], 10); });
         } else if (type === 'WORLD' || type === 'NPC' || type === 'FX' || type === 'HOT') {
             hazardPacket(type, w);
         } else if (type === 'DCONNECT') {
@@ -482,6 +485,7 @@
     // ---- single player, multiplayer, and the lobby (2026) ----
     var mode = 'MENU', menuInfo = { lobby: 0, running: false };
     var roster = {};                        // player id -> 'R' ready, 'N' not yet, 'S' spectating
+    var votes = {};                         // player id -> the world (1 to 6) they voted for
     var hits = [];                          // clickable things drawn this frame: {x, y, w, h, act}
 
     function modePacket(w) {
@@ -494,7 +498,7 @@
     }
 
     function clearWorld() {
-        map = null; players = {}; me = -1; held = null; roster = {};
+        map = null; players = {}; me = -1; held = null; roster = {}; votes = {};
         bubbling = {}; burning = {}; aliveMap = {}; over = null; diedAt = 0; confetti = [];
         npcs = {}; rumbles = []; rattles = []; aims = []; zaps = []; hotSet = {}; stoneSet = {}; hotSince = {};
         lava.phase = 'IDLE';
@@ -555,7 +559,7 @@
     // the multiplayer lobby: who's here, who's ready, and your buttons
     function drawLobby(now) {
         var ids = Object.keys(roster), mine = roster[me];
-        var bx = 90, bw = 620, bh = touch ? 214 : 196, by = CHAT_Y - bh - 10;
+        var bx = 90, bw = 620, bh = touch ? 304 : 280, by = CHAT_Y - bh - 10;
         g.fillStyle = 'rgba(0, 0, 0, 0.85)'; g.fillRect(bx, by, bw, bh);
         g.strokeStyle = '#ff5a1f'; g.lineWidth = 3; g.strokeRect(bx, by, bw, bh);
         var players2 = ids.filter(function (id) { return roster[id] !== 'S'; }), ready = players2.filter(function (id) { return roster[id] === 'R'; });
@@ -575,6 +579,8 @@
             fitText(p ? p.name : '?', x + 92, y, touch ? 19 : 15, 190);
         });
         if (ids.length > 8) { g.fillStyle = '#9a9a9a'; fitText('and ' + (ids.length - 8) + ' more', bx + 16, by + 60 + 4 * (touch ? 26 : 22), 13, 200); }
+        // the vote for the next world: one card each, with its votes; yours is outlined
+        drawVotes(bx + 16, by + 60 + 4 * (touch ? 26 : 22) + 4, bw - 32, touch ? 72 : 66, mine !== 'S', now);
         // your buttons
         var y0 = by + bh - (touch ? 56 : 50), h = touch ? 46 : 40;
         if (mine !== 'S')
@@ -582,6 +588,32 @@
         button(mine === 'S' ? 'Play instead' : 'Spectate', bx + 230, y0, 200, h, '#4fc3f7', function () { send('SPECTATE', mine === 'S' ? '0' : '1'); });
         g.fillStyle = '#9a9a9a';
         if (mine === 'S') fitText('You\'re watching the next game.', bx + 16, y0 + h / 2 + 5, touch ? 17 : 13, 200);
+    }
+
+    // six cards for the vote. Click one to vote for it, again to take the vote back.
+    function myVote() { return votes[me] || 0; }
+    function vote(n) { send('PICK', '' + (myVote() === n ? 0 : n)); }
+    function drawVotes(x0, y0, w, h, canVote, now) {
+        var count = [0, 0, 0, 0, 0, 0, 0], most = 0, cast = 0;
+        Object.keys(votes).forEach(function (id) { if (roster[id] && roster[id] !== 'S') { count[votes[id]]++; cast++; } });
+        for (var n = 1; n <= 6; n++) most = Math.max(most, count[n]);
+        g.fillStyle = '#cfcfcf';
+        fitText(!canVote ? 'The players are voting for a world:' : myVote() ? 'Your vote is in. Click it again to take it back.'
+            : touch ? 'Vote for a world: tap one.' : 'Vote for a world: click one, or press 1 to 6.', x0, y0 + 12, touch ? 17 : 13, w);
+        var gap = 8, cw = (w - 5 * gap) / 6, cy = y0 + 20, ch = h - 20;
+        for (n = 1; n <= 6; n++) {
+            var cx = x0 + (n - 1) * (cw + gap), mineHere = myVote() === n, lead = most > 0 && count[n] === most;
+            g.fillStyle = WORLDS[n - 1].sky; g.fillRect(cx, cy, cw, ch);
+            g.fillStyle = 'rgba(0,0,0,0.66)'; g.fillRect(cx, cy, cw, ch);
+            g.strokeStyle = mineHere ? '#ffd27a' : lead ? '#ff5a1f' : '#555'; g.lineWidth = mineHere ? 3 : lead ? 2 : 1.5;
+            g.strokeRect(cx, cy, cw, ch);
+            g.textAlign = 'center'; g.fillStyle = 'white';
+            fitText((touch ? '' : n + '. ') + WORLDS[n - 1].name, cx + cw / 2, cy + ch / 2 - 2, touch ? 17 : 14, cw - 8, 'bold');
+            g.fillStyle = count[n] ? (lead ? '#ffd27a' : '#cfcfcf') : '#8a8a8a';
+            fitText(count[n] ? count[n] + (count[n] === 1 ? ' vote' : ' votes') : 'no votes', cx + cw / 2, cy + ch / 2 + (touch ? 17 : 15), touch ? 15 : 12, cw - 8);
+            g.textAlign = 'left';
+            if (canVote) (function (k) { hit(cx, cy, cw, ch, function () { vote(k); }); })(n);
+        }
     }
 
     // back to the menu, from anywhere
@@ -626,7 +658,7 @@
         var mine = aliveMap[me];
         switch (lava.phase) {
             case 'PICK': return { t: 'Pick a world', c: '#ffd27a' };
-            case 'WAIT': return roster[me] === 'S' ? { t: 'Spectating', c: '#4fc3f7' } : { t: roster[me] === 'R' ? 'Ready. Waiting for the others...' : 'Click Ready when you are', c: '#ffd27a' };
+            case 'WAIT': return roster[me] === 'S' ? { t: 'Spectating', c: '#4fc3f7' } : { t: roster[me] === 'R' ? 'Ready. Waiting for the others...' : myVote() ? 'Click Ready when you are' : 'Vote for a world, then Ready', c: '#ffd27a' };
             case 'LOBBY': return { t: 'Next game in ' + secsLeft() + '...', c: '#ffd27a' };
             case 'READY': return { t: mine ? 'Watch the floor...' : 'Spectating', c: mine ? '#ffffff' : '#9a9a9a' };
             case 'BUBBLE': return { t: mine ? 'Remember the bubbling tiles!' : 'Spectating', c: mine ? '#ffb347' : '#9a9a9a' };
@@ -1040,6 +1072,7 @@
             if (key === 'Enter') { startChat(); e.preventDefault(); return; }
             if (key === 'Escape' && mode !== 'MENU') { send('MODE', 'MENU'); e.preventDefault(); return; }
             if (lava.phase === 'PICK' && /^[1-6]$/.test(key)) { send('PICK', key); e.preventDefault(); return; }
+            if (mode === 'MULTI' && (lava.phase === 'WAIT' || lava.phase === 'LOBBY') && roster[me] && roster[me] !== 'S' && /^[1-6]$/.test(key)) { vote(parseInt(key, 10)); e.preventDefault(); return; }
             var dir = DIRS[key.toLowerCase()];
             if (dir) {
                 e.preventDefault();

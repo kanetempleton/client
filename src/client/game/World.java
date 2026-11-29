@@ -98,6 +98,7 @@ public class World {
     private static int menuLobby;
     private static boolean menuRunning;
     private static final java.util.LinkedHashMap<Integer, Character> roster = new java.util.LinkedHashMap<>();   // R ready, N not, S spectating
+    private static final java.util.HashMap<Integer, Integer> votes = new java.util.HashMap<>();   // player id -> the world (1 to 6) they voted for
 
     /** "MENU <in the lobby> <1 if a game is on>", "SOLO" or "MULTI": whichever it is, the old world is gone */
     public static synchronized void setMode(String[] m) {
@@ -121,6 +122,7 @@ public class World {
         stone.clear();
         hotSince.clear();
         roster.clear();
+        votes.clear();
     }
 
     public static synchronized void setRoster(String list) {
@@ -132,6 +134,19 @@ public class World {
                     roster.put(Integer.parseInt(kv[0]), kv[1].charAt(0));
             }
     }
+
+    public static synchronized void setVotes(String list) {
+        votes.clear();
+        if (!list.equals("NONE"))
+            for (String e : list.split(";")) {
+                String[] kv = e.split(":");
+                if (kv.length == 2)
+                    votes.put(Integer.parseInt(kv[0]), Integer.parseInt(kv[1]));
+            }
+    }
+
+    public static synchronized java.util.Map<Integer, Integer> votes() { return new java.util.HashMap<>(votes); }
+    public static synchronized int voteOf(int id) { Integer v = votes.get(id); return v == null ? 0 : v; }
 
     public static synchronized String mode() { return mode; }
     public static synchronized int menuLobby() { return menuLobby; }

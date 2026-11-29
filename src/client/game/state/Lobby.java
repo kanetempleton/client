@@ -1,7 +1,8 @@
 /*
     Lobby.java
     THE FLOOR IS LAVA: the menu after logging in (single player or multiplayer),
-    the multiplayer lobby (who's here, who's ready, Ready and Spectate), and the
+    the multiplayer lobby (who's here, who's ready, the vote for the next world,
+    Ready and Spectate), and the
     Menu button. The same screens as the browser client (web/game.js).
     Written by Kane Templeton, 2026
  */
@@ -109,7 +110,7 @@ public class Lobby {
     static void lobby(Graphics2D g) {
         Map<Integer, Character> roster = World.roster();
         char mine = World.rosterOf(World.me());
-        int bx = 90, bw = 620, bh = 196, by = Game.CHAT_Y - bh - 10;
+        int bx = 90, bw = 620, bh = 280, by = Game.CHAT_Y - bh - 10;
         g.setColor(new Color(0, 0, 0, 217)); g.fillRect(bx, by, bw, bh);
         g.setColor(new Color(0xff5a1f)); g.setStroke(new BasicStroke(3)); g.drawRect(bx, by, bw, bh); g.setStroke(new BasicStroke(1));
         int playing = 0, ready = 0;
@@ -141,6 +142,7 @@ public class Lobby {
             g.setColor(Color.gray);
             g.drawString("and " + (roster.size() - 8) + " more", bx + 16, by + 60 + 4 * 22);
         }
+        votes(g, bx + 16, by + 60 + 4 * 22 + 4, bw - 32, 66, mine != 'S');
         int y0 = by + bh - 50;
         if (mine != 'S')
             button(g, mine == 'R' ? "Not ready" : "Ready", bx + 16, y0, 200, 40, mine == 'R' ? new Color(0x9e9e9e) : new Color(0x66bb6a), new Color(0x1a1a1a), Packet.READY, mine == 'R' ? "0" : "1");
@@ -149,6 +151,41 @@ public class Lobby {
             g.setColor(Color.gray); g.setFont(new Font(Font.DIALOG, Font.PLAIN, 13));
             g.drawString("You're watching the next game.", bx + 16, y0 + 25);
         }
+    }
+
+    /** the vote for the next world: click a card to vote for it, again to take the vote back (or press 1 to 6) */
+    private static void votes(Graphics2D g, int x0, int y0, int w, int h, boolean canVote) {
+        Map<Integer, Character> roster = World.roster();
+        int[] count = new int[7];
+        int most = 0, mine = World.voteOf(World.me());
+        for (Map.Entry<Integer, Integer> e : World.votes().entrySet()) {
+            Character st = roster.get(e.getKey());
+            if (st != null && st != 'S' && e.getValue() >= 1 && e.getValue() <= 6)
+                most = Math.max(most, ++count[e.getValue()]);
+        }
+        g.setColor(new Color(0xcfcfcf)); g.setFont(new Font(Font.DIALOG, Font.PLAIN, 13));
+        g.drawString(!canVote ? "The players are voting for a world:" : mine > 0 ? "Your vote is in. Click it again to take it back."
+                : "Vote for a world: click one, or press 1 to 6.", x0, y0 + 12);
+        int gap = 8, cw = (w - 5 * gap) / 6, cy = y0 + 20, ch = h - 20;
+        for (int n = 1; n <= 6; n++) {
+            int cx = x0 + (n - 1) * (cw + gap);
+            boolean mineHere = mine == n, lead = most > 0 && count[n] == most;
+            g.setColor(WorldArt.SKY[n - 1]); g.fillRect(cx, cy, cw, ch);
+            g.setColor(new Color(0, 0, 0, 168)); g.fillRect(cx, cy, cw, ch);
+            g.setColor(mineHere ? new Color(0xffd27a) : lead ? new Color(0xff5a1f) : new Color(0x555555));
+            g.setStroke(new BasicStroke(mineHere ? 3 : lead ? 2 : 1.5f)); g.drawRect(cx, cy, cw, ch); g.setStroke(new BasicStroke(1));
+            g.setColor(Color.white);
+            WorldArt.centeredIn(g, n + ". " + World.WORLD_NAMES[n - 1], cx + cw / 2, cy + ch / 2 - 2, new Font(Font.DIALOG, Font.BOLD, 14), cw - 8);
+            g.setColor(count[n] > 0 ? (lead ? new Color(0xffd27a) : new Color(0xcfcfcf)) : new Color(0x8a8a8a));
+            WorldArt.centeredIn(g, count[n] > 0 ? count[n] + (count[n] == 1 ? " vote" : " votes") : "no votes", cx + cw / 2, cy + ch / 2 + 15, new Font(Font.DIALOG, Font.PLAIN, 12), cw - 8);
+            if (canVote)
+                synchronized (hits) { hits.add(new Hit(cx, cy, cw, ch, Packet.PICK, "" + (mineHere ? 0 : n))); }
+        }
+    }
+
+    /** a key 1 to 6 in the multiplayer lobby: vote for that world, or take the vote back */
+    public static void voteKey(int n) {
+        Main.serverClient.outputHandler.sendMessage(Packet.PICK, "" + (World.voteOf(World.me()) == n ? 0 : n));
     }
 
     /** back to the menu, from anywhere */

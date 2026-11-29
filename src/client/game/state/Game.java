@@ -196,7 +196,7 @@ public class Game extends ClientState {
             case "PICK": return new String[]{"Pick a world", "ffd27a"};
             case "WAIT":
                 char r = World.rosterOf(World.me());
-                return r == 'S' ? new String[]{"Spectating", "4fc3f7"} : new String[]{r == 'R' ? "Ready. Waiting for the others..." : "Click Ready when you are", "ffd27a"};
+                return r == 'S' ? new String[]{"Spectating", "4fc3f7"} : new String[]{r == 'R' ? "Ready. Waiting for the others..." : World.voteOf(World.me()) > 0 ? "Click Ready when you are" : "Vote for a world, then Ready", "ffd27a"};
             case "LOBBY": return new String[]{"Next game in " + secs + "...", "ffd27a"};
             case "READY": return alive ? new String[]{"Watch the floor...", "ffffff"} : new String[]{"Spectating", "9a9a9a"};
             case "BUBBLE": return alive ? new String[]{"Remember the bubbling tiles!", "ffb347"} : new String[]{"Spectating", "9a9a9a"};
@@ -321,6 +321,12 @@ public class Game extends ClientState {
             default:
                 if (code >= KeyEvent.VK_1 && code <= KeyEvent.VK_6 && World.phase().equals("PICK")) {
                     Main.serverClient.outputHandler.sendMessage(Packet.PICK, "" + (code - KeyEvent.VK_0));
+                    return;
+                }
+                if (code >= KeyEvent.VK_1 && code <= KeyEvent.VK_6 && World.mode().equals("MULTI")
+                        && (World.phase().equals("WAIT") || World.phase().equals("LOBBY"))
+                        && World.rosterOf(World.me()) != ' ' && World.rosterOf(World.me()) != 'S') {
+                    Lobby.voteKey(code - KeyEvent.VK_0);
                     return;
                 }
         }
