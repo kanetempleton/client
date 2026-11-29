@@ -7,9 +7,10 @@
 
         [%[ <data length, 4 digits> <type length> <TYPE> <data> ]%]
 
-    where <data> starts with the id the server assigned this client. Screens,
-    button positions and text are taken from the Java client: Login.java,
-    Game.java and ButtonHandler.java.
+    where <data> starts with the id the server assigned this client. The login
+    screen is taken from Login.java and ButtonHandler.java. The world (a shared
+    map, walking, chat) was added in 2026, to both clients; see the server's
+    game/World.java for its packets.
 */
 (function () {
     'use strict';
@@ -30,21 +31,34 @@
         b.img = new Image();
         b.img.src = 'buttons/' + i + '.png';
     });
+    var alien = new Image();
+    alien.src = 'alien.png';
 
     // Login.java states: 0 main menu, 1 enter credentials, 3 loading, 4 invalid login. 'game' is Game.java.
     var screen = 0;
     var buildText = ['', ''], textField = 0, listeningForText = false;
     var rejectReason = '';
     var serverID = -1, ws = null, pending = '', connected = false, wantReconnect = true;
-    var notices = [];
     var decoder = new TextDecoder();
+
+    // the world
+    var TILE = 32, MAP_Y = 60, CHAT_Y = 508;
+    var map = null, mapW = 0, mapH = 0;
+    var players = {};               // player id -> {name, x, y, dx, dy}
+    var me = -1;
+    var chatLog = [], typing = false, chatText = '';
+    var held = null, lastStep = 0;
 
     function show() { for (var i = 0; i < buttons.length; i++) buttons[i].visible = false; for (i = 0; i < arguments.length; i++) buttons[arguments[i]].visible = true; }
 
-    function mainMenu() { screen = 0; listeningForText = false; buildText[1] = ''; show(LOGIN); }
+    function mainMenu() { screen = 0; listeningForText = false; buildText[1] = ''; show(LOGIN); leaveWorld(); }
     function enterLoginCredentials(rejected) { screen = rejected ? 4 : 1; listeningForText = true; show(LOGIN_ENTER, LOGIN_CANCEL); canvas.focus(); }
     function loading() { screen = 3; listeningForText = false; buildText = ['', '']; textField = 0; show(); }
-    function gameState() { screen = 'game'; notices = []; show(LOGOUT); }
+    function gameState() { screen = 'game'; show(LOGOUT); document.body.classList.add('in-game'); canvas.focus(); }
+    function leaveWorld() {
+        map = null; players = {}; me = -1; chatLog = []; typing = false; chatText = ''; held = null;
+        document.body.classList.remove('in-game');
+    }
 
     // ---- packets ----
     function packet(type, data) {
@@ -84,7 +98,7 @@
                 pending = pending.substring(end + 3);
                 if (text) handle(text);
             }
-            if (pending.length > 4096) pending = '';
+            if (pending.length > 16384) pending = '';
         };
         sock.onclose = function () {
             if (ws !== sock) return;
@@ -96,15 +110,16 @@
     }
 
     function handle(text) {
-        log('in', '< ' + text);
         var words = text.split(' ');           // [%[, length, typeLength, TYPE, id, ...
         var type = words[3];
+        // the map packet is long and the same every time; log it shortened
+        log('in', '< ' + (type === 'MAP' ? text.substring(0, 34) + '... (' + parseInt(words[1], 10) + ' bytes) ]%]' : text));
         var data = text.substring(('[%[ ' + words[1] + ' ' + words[2] + ' ' + type + ' ').length, text.length - 4);
         var body = data.substring(data.indexOf(' ') + 1);
+        var w = body.split(' ');
         if (type === 'CONNECT') {
-            serverID = parseInt(body.split(' ')[1], 10);
+            serverID = parseInt(w[1], 10);
         } else if (type === 'POLL') {           // "<poll id> ALIVE" -> answer "<poll id> HELLO"
-            var w = body.split(' ');
             send('POLL', w[0] + ' ' + (w[1] === 'ALIVE' ? 'HELLO' : 'REJECT'));
         } else if (type === 'WELCOME') {
             gameState();
@@ -113,25 +128,110 @@
             enterLoginCredentials(true);
         } else if (type === 'TEXT') {
             if (body === 'REJECT') { rejectReason = 'Server is full. Connection refused.'; return; }
-            notices.push(body);
-            if (notices.length > 12) notices.shift();
+            say('', body);
+        } else if (type === 'YOU') {
+            me = w[0];
+        } else if (type === 'MAP') {
+            mapW = parseInt(w[0], 10); mapH = parseInt(w[1], 10); map = w[2];
+        } else if (type === 'PLAYER') {
+            var x = parseInt(w[2], 10), y = parseInt(w[3], 10);
+            var p = players[w[0]];
+            if (!p) p = players[w[0]] = { name: w[1], dx: x, dy: y };
+            p.x = x; p.y = y;
+        } else if (type === 'LEAVE') {
+            delete players[w[0]];
+        } else if (type === 'CHAT') {
+            say(w[0], w.slice(1).join(' '));
         } else if (type === 'DCONNECT') {
             if (ws) ws.close();
         }
     }
 
+    function say(name, text) {
+        chatLog.push({ name: name, text: text });
+        if (chatLog.length > 40) chatLog.shift();
+    }
+
     // ---- rendering (GameClient.render -> state.render) ----
-    function render() {
+    var COLORS = { '#': '#5b5b5b', '~': '#1d4fb8', '.': '#2f7d32', '=': '#9c7a45' };
+
+    function approach(p, dt) {               // glide toward the real tile; a step takes ~110 ms
+        var stepLen = dt * 10;
+        ['x', 'y'].forEach(function (a) {
+            var d = p[a] - p['d' + a];
+            if (Math.abs(d) > 2 || Math.abs(d) <= stepLen) p['d' + a] = p[a];
+            else p['d' + a] += d > 0 ? stepLen : -stepLen;
+        });
+    }
+
+    function renderGame(dt) {
+        // top bar
+        g.fillStyle = '#111';
+        g.fillRect(0, 0, 800, MAP_Y);
+        g.font = '14px Dialog, Arial, sans-serif';
+        var mine = players[me];
+        var count = Object.keys(players).length;
+        g.fillStyle = 'white';
+        g.fillText((mine ? mine.name : '') + '    x ' + (mine ? mine.x : '-') + '   y ' + (mine ? mine.y : '-'), 14, 26);
+        g.fillStyle = '#9a9a9a';
+        g.fillText(count + ' player' + (count === 1 ? '' : 's') + ' in the world', 14, 46);
+
+        // map
+        if (map) {
+            for (var y = 0; y < mapH; y++) {
+                for (var x = 0; x < mapW; x++) {
+                    var t = map.charAt(y * mapW + x), px = x * TILE, py = MAP_Y + y * TILE;
+                    g.fillStyle = COLORS[t] || '#000';
+                    g.fillRect(px, py, TILE, TILE);
+                    if (t === '#') { g.fillStyle = '#747474'; g.fillRect(px + 3, py + 3, TILE - 10, TILE - 12); }
+                    else if (t === '~') { g.fillStyle = '#3f6fd6'; g.fillRect(px + 6, py + 10, 12, 2); g.fillRect(px + 16, py + 21, 10, 2); }
+                    else if (t === '.' && (x * 7 + y * 13) % 5 === 0) { g.fillStyle = '#3d9140'; g.fillRect(px + 12, py + 14, 3, 6); }
+                }
+            }
+        }
+
+        // players, yourself last so you're drawn on top
+        g.font = '11px Dialog, Arial, sans-serif';
+        g.textAlign = 'center';
+        Object.keys(players).sort(function (a, b) { return (a === me) - (b === me); }).forEach(function (id) {
+            var p = players[id];
+            approach(p, dt);
+            var px = p.dx * TILE, py = MAP_Y + p.dy * TILE;
+            if (alien.naturalWidth) g.drawImage(alien, px, py, TILE, TILE);
+            else { g.fillStyle = '#4060ff'; g.fillRect(px + 6, py + 6, 20, 20); }
+            g.fillStyle = 'rgba(0,0,0,0.75)';
+            g.fillText(p.name, px + TILE / 2 + 1, py - 2);
+            g.fillStyle = id === me ? 'white' : '#ffe27a';
+            g.fillText(p.name, px + TILE / 2, py - 3);
+        });
+        g.textAlign = 'left';
+
+        // chat
+        g.fillStyle = '#0b0b0b';
+        g.fillRect(0, CHAT_Y, 800, 600 - CHAT_Y);
+        g.font = '13px Dialog, Arial, sans-serif';
+        var lines = chatLog.slice(-4);
+        for (var i = 0; i < lines.length; i++) {
+            var l = lines[i], label = l.name ? l.name + ': ' : '';
+            g.fillStyle = l.name ? '#7fd1ff' : '#8a8a8a';
+            g.fillText(label, 10, CHAT_Y + 18 + i * 17);
+            g.fillStyle = l.name ? 'white' : '#8a8a8a';
+            g.fillText(l.text, 10 + g.measureText(label).width, CHAT_Y + 18 + i * 17);
+        }
+        var caret = typing && Math.floor(Date.now() / 500) % 2 ? '|' : '';
+        g.fillStyle = typing ? 'white' : '#666';
+        g.fillText(typing ? '> ' + chatText + caret : 'Press Enter to chat', 10, 592);
+    }
+
+    var last = performance.now();
+    function render(now) {
+        var dt = Math.min(0.1, (now - last) / 1000);
+        last = now;
         g.fillStyle = 'black';
         g.fillRect(0, 0, 800, 600);
         if (screen === 'game') {
-            g.strokeStyle = '#404040';
-            g.strokeRect(0.5, 0.5, 799, 599);
-            g.fillStyle = 'white';
-            g.font = '12px Dialog, Arial, sans-serif';
-            g.fillText('render gameplay here', 150, 250);
-            for (var i = 0; i < notices.length; i++)
-                g.fillText(notices[i], 150, 290 + i * 18);
+            renderGame(dt);
+            if (held && Date.now() - lastStep >= 125) step(held);
         } else {
             g.font = 'italic 24px Georgia, "Times New Roman", serif';
             if (screen === 1 || screen === 4) {
@@ -183,26 +283,85 @@
             var b = buttons[i];
             if (b.visible && x >= b.x && x <= b.x + 100 && y >= b.y && y <= b.y + 60) { click(i); break; }
         }
-        if (listeningForText && window.matchMedia('(pointer: coarse)').matches) mobileInput.focus();
+        if ((listeningForText || (screen === 'game' && y > CHAT_Y)) && window.matchMedia('(pointer: coarse)').matches) mobileInput.focus();
     });
 
     function typed(ch) {
+        if (screen === 'game') {
+            if (chatText.length < 80 && !/[\[\]%]/.test(ch)) chatText += ch;
+            return;
+        }
         if (!listeningForText) return;
         var max = textField === 0 ? 12 : 40;
         if (buildText[textField].length < max && (textField === 1 ? ch !== ';' : /[A-Za-z0-9_]/.test(ch)))
             buildText[textField] += ch;
     }
 
+    function step(dir) {
+        lastStep = Date.now();
+        send('MOVE', dir);
+    }
+
+    function sendChat() {
+        var t = chatText.trim();
+        if (t) send('CHAT', t);
+        chatText = '';
+        typing = false;
+    }
+
+    var DIRS = { arrowup: 'N', arrowdown: 'S', arrowleft: 'W', arrowright: 'E', w: 'N', s: 'S', a: 'W', d: 'E' };
+
     window.addEventListener('keydown', function (e) {
-        if (!listeningForText || e.ctrlKey || e.metaKey) return;
-        if (e.key === 'Enter' || e.key === 'Tab') { textField = 1 - textField; e.preventDefault(); }
-        else if (e.key === 'Backspace') { buildText[textField] = buildText[textField].slice(0, -1); e.preventDefault(); }
-        else if (e.key.length === 1 && document.activeElement !== mobileInput) { typed(e.key); if (e.key === ' ') e.preventDefault(); }
+        if (e.ctrlKey || e.metaKey || document.activeElement === mobileInput) return;
+        var key = e.key || '';
+        if (screen === 'game') {
+            if (typing) {
+                if (key === 'Enter') sendChat();
+                else if (key === 'Escape') { typing = false; chatText = ''; }
+                else if (key === 'Backspace') chatText = chatText.slice(0, -1);
+                else if (key.length === 1) typed(key);
+                else return;
+                e.preventDefault();
+                return;
+            }
+            if (key === 'Enter') { typing = true; held = null; e.preventDefault(); return; }
+            var dir = DIRS[key.toLowerCase()];
+            if (dir) {
+                e.preventDefault();
+                if (held !== dir) { held = dir; if (Date.now() - lastStep >= 110) step(dir); }
+            }
+            return;
+        }
+        if (!listeningForText) return;
+        if (key === 'Enter' || key === 'Tab') { textField = 1 - textField; e.preventDefault(); }
+        else if (key === 'Backspace') { buildText[textField] = buildText[textField].slice(0, -1); e.preventDefault(); }
+        else if (key.length === 1) { typed(key); if (key === ' ') e.preventDefault(); }
     });
 
-    mobileInput.addEventListener('input', function () {       // phones: keys arrive through a real text box
+    window.addEventListener('keyup', function (e) {
+        var dir = DIRS[(e.key || '').toLowerCase()];
+        if (dir && held === dir) held = null;
+    });
+    window.addEventListener('blur', function () { held = null; });
+
+    // phones: login fields get their letters through a real text box; chat is sent whole on Enter
+    mobileInput.addEventListener('input', function () {
+        if (screen === 'game') return;
         for (var i = 0; i < mobileInput.value.length; i++) typed(mobileInput.value[i]);
         mobileInput.value = '';
+    });
+    mobileInput.addEventListener('keydown', function (e) {
+        if (screen !== 'game' || e.key !== 'Enter') return;
+        chatText = mobileInput.value.slice(0, 80).replace(/[\[\]%]/g, '');
+        mobileInput.value = '';
+        sendChat();
+        e.preventDefault();
+    });
+
+    Array.prototype.forEach.call(document.querySelectorAll('[data-dir]'), function (b) {
+        var dir = b.getAttribute('data-dir');
+        ['touchstart', 'mousedown'].forEach(function (ev) { b.addEventListener(ev, function (e) { e.preventDefault(); held = dir; step(dir); }); });
+        ['touchend', 'touchcancel', 'mouseup', 'mouseleave'].forEach(function (ev) { b.addEventListener(ev, function (e) { e.preventDefault(); if (held === dir) held = null; }); });
     });
 
     window.addEventListener('beforeunload', function () { wantReconnect = false; send('DCONNECT', '' + serverID); });

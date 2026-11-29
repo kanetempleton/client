@@ -6,9 +6,10 @@ hand-rolled render loop, buttons, text input and a NIO socket to
 
 **Try it in a browser:** https://kanetempleton.com/JBend/demo/game2018/
 
-It has a login screen and, behind it, a screen that says "render gameplay here". That is where the project
-stopped. The interesting part is the networking, which the browser version puts on show: next to the game window
-it lists every packet sent and received.
+In 2019 it had a login screen and, behind it, a screen that said "render gameplay here". That is where the project
+stopped. The 2026 release adds what was meant to come next: a shared map you walk around with other players, and
+chat. The browser version also puts the networking on show: next to the game window it lists every packet sent
+and received. Desktop and browser players see each other.
 
 ## Two clients, one protocol
 
@@ -18,7 +19,8 @@ it lists every packet sent and received.
 | The browser port | `web/`, JavaScript canvas | a WebSocket, relayed to the same TCP server by a bridge |
 
 `web/game.js` is a port of the Java client, screen for screen: the same states as `Login.java` and `Game.java`,
-the same button images at the positions `ButtonHandler.java` puts them, the same red serif text. It speaks the
+the same button images at the positions `ButtonHandler.java` puts them, the same red serif text, the same map and
+sprite. It speaks the
 server's packet format unchanged, including reassembling packets that arrive split, because the bridge passes the
 TCP stream through as it comes. The bridge is part of [JBend](https://github.com/kanetempleton/JBend), the backend
 I wrote later.
@@ -36,7 +38,7 @@ Needs a JDK (11+) and a running server.
 ```
 
 Click LOGIN, type a username, press Enter, type a password, click Enter. A username nobody has used becomes a new
-account.
+account. In the world, arrow keys walk and Enter starts and sends a chat line.
 
 ## Run the browser client
 
@@ -54,10 +56,12 @@ src/client/
   PacketHandler.java       what each packet from the server does
   OutputHandler.java       sending
   game/GameClient.java     the window and render loop
+  game/World.java          the map, players and chat the server has sent (2026)
   game/state/              Login and Game: the two screens
   game/gfx/                Assets, Button, ButtonHandler
   game/input/              KeyManager, MouseManager
 res/assets/buttons/        the four button images
+res/assets/alien.png       the player sprite
 web/                       the browser port: index.html, game.js, buttons/
 ```
 
@@ -66,7 +70,9 @@ web/                       the browser port: index.html, game.js, buttons/
 - **Reads.** The client decoded its whole 256-byte buffer on every read, so bytes left over from an earlier,
   longer read could be handled again as if they were new packets. It now decodes only what arrived and keeps
   half-received packets until the rest comes.
-- **Log Out** did nothing. It now tells the server, returns to the login screen and reconnects.
+- **Log Out** did nothing. It now tells the server, returns to the login screen (without leaving the Log Out
+  button behind) and reconnects.
+- **The game screen** draws the world: the map, every player, and chat. Arrow keys walk, Enter chats.
 - **CPU.** The render loop, the key polling thread and the network loop each ran flat out. They now pace themselves.
 - **Server address** is a command-line argument instead of a constant.
 - **The browser port** in `web/`.

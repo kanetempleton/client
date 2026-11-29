@@ -18,6 +18,9 @@
         #log .in { color: #b5e48c; }
         #log .sys { color: #8a8a8a; }
         #mobile { display: none; width: 100%; }
+        #pad { display: none; grid-template-columns: repeat(3, 52px); grid-template-rows: repeat(2, 46px); gap: 4px; margin: 8px auto 0; justify-content: center; }
+        #pad button { font-size: 18px; background: #2a2a2a; color: #eee; border: 1px solid #555; border-radius: 4px; touch-action: none; }
+        @media (pointer: coarse) { body.in-game #pad { display: grid; } }
         #mobile input { width: 100%; box-sizing: border-box; padding: 8px; font-size: 16px; background: #111; color: #eee; border: 1px solid #444; }
         @media (pointer: coarse) { #mobile { display: block; } }
         a { color: #7fd1ff; }
@@ -28,6 +31,10 @@
     <div id="window">
         <div id="titlebar">Game Test</div>
         <canvas id="canvas" width="800" height="600" tabindex="0" aria-label="Game client"></canvas>
+        <div id="pad" aria-label="Movement">
+            <span></span><button type="button" data-dir="N" aria-label="Up">&#9650;</button><span></span>
+            <button type="button" data-dir="W" aria-label="Left">&#9664;</button><button type="button" data-dir="S" aria-label="Down">&#9660;</button><button type="button" data-dir="E" aria-label="Right">&#9654;</button>
+        </div>
     </div>
     <div id="wire">
         <h2>On the wire</h2>
@@ -37,8 +44,9 @@
         <div id="log" aria-live="off"></div>
         <p style="margin-top:6px">Click LOGIN, type a username, press the Enter key, type a password, then click the Enter button.
             A name nobody has used becomes a new account.</p>
+        <p>In the world: arrow keys or WASD to walk, Enter to chat. Open this page in a second tab to meet yourself.</p>
     </div>
-    <div id="mobile"><input id="mobileInput" autocapitalize="off" autocomplete="off" autocorrect="off" placeholder="Tap here to type on a phone" aria-label="Type here on a touch screen"></div>
+    <div id="mobile"><input id="mobileInput" autocapitalize="off" autocomplete="off" autocorrect="off" placeholder="Tap here to type (or chat) on a phone" aria-label="Type here on a touch screen"></div>
 </div>
 <!-- JBend fills this in (set game2018-ws ...). Left as it is, game.js connects to ws://<this host>:8092/ -->
 <script>window.GAME2018 = { ws: "{{jbend:game2018-ws}}" };</script>

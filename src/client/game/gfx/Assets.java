@@ -17,6 +17,7 @@ public class Assets {
     
     // ADD NEW IMAGES HERE
     public static BufferedImage loginButton,loginEnter,loginCancel,logout;
+    public static BufferedImage alien; // the player sprite (2026)
     
     
     public static void init() throws IOException {
@@ -27,6 +28,7 @@ public class Assets {
         loginEnter = ImageIO.read(new File("res/assets/buttons/"+ButtonHandler.LOGIN_ENTER+".png"));
         loginCancel = ImageIO.read(new File("res/assets/buttons/"+ButtonHandler.LOGIN_CANCEL+".png"));
         logout = ImageIO.read(new File("res/assets/buttons/"+ButtonHandler.LOGOUT+".png"));
+        alien = ImageIO.read(new File("res/assets/alien.png"));
         
         
     }

@@ -5,6 +5,7 @@
 
 package client;
 
+import client.game.World;
 import client.game.state.Login;
 import client.util.Misc;
 import java.io.IOException;
@@ -32,6 +33,28 @@ public class PacketHandler {
         }
         else if (type.equals(Packet.LOGIN_REJECT)) {
             ((Login)Main.gameClient.state).invalidLogin();
+        }
+        else if (type.equals(Packet.YOU)) {
+            World.setMe(Integer.parseInt(data.trim()));
+        }
+        else if (type.equals(Packet.MAP)) {           // "<width> <height> <tiles>"
+            String[] m = data.split(" ");
+            World.setMap(Integer.parseInt(m[0]), Integer.parseInt(m[1]), m[2]);
+        }
+        else if (type.equals(Packet.PLAYER)) {        // "<player id> <name> <x> <y>"
+            String[] m = data.split(" ");
+            World.playerAt(Integer.parseInt(m[0]), m[1], Integer.parseInt(m[2]), Integer.parseInt(m[3]));
+        }
+        else if (type.equals(Packet.LEAVE)) {
+            World.remove(Integer.parseInt(data.trim()));
+        }
+        else if (type.equals(Packet.CHAT)) {          // "<name> <text>"
+            int sp = data.indexOf(' ');
+            if (sp > 0)
+                World.say(data.substring(0, sp), data.substring(sp + 1));
+        }
+        else if (type.equals(Packet.TEXT)) {
+            World.say("", data);
         }
         else if (type.equalsIgnoreCase(Packet.POLL)) {
             System.out.println("pollstuff: "+words[0]+" "+words[1]+" "+Misc.arrayToString(words, 2));

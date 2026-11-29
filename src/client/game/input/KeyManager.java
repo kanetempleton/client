@@ -8,6 +8,7 @@
 package client.game.input;
 
 import client.Main;
+import client.game.state.Game;
 import java.awt.event.KeyEvent;
 import java.awt.event.KeyListener;
 
@@ -31,7 +32,9 @@ public class KeyManager implements KeyListener, Runnable {
    
     @Override
     public void keyTyped(KeyEvent e) {
-      //  keys[e.getKeyCode()] = true;
+        // in the game, typed characters go to the chat line (2026)
+        if (Main.gameClient.state instanceof Game)
+            ((Game) Main.gameClient.state).keyTyped(e.getKeyChar());
     }
 
     /* keyPressed(e):
@@ -42,7 +45,8 @@ public class KeyManager implements KeyListener, Runnable {
     */
     @Override
     public void keyPressed(KeyEvent e) {
-        keys[e.getKeyCode()] = true;
+        if (e.getKeyCode() < keys.length)
+            keys[e.getKeyCode()] = true;
         //System.out.println(e.getKeyCode());
         //processKeys();
         processKey(e.getKeyCode());
@@ -50,7 +54,8 @@ public class KeyManager implements KeyListener, Runnable {
 
     @Override
     public void keyReleased(KeyEvent e) {
-        keys[e.getKeyCode()] = false;
+        if (e.getKeyCode() < keys.length)
+            keys[e.getKeyCode()] = false;
     }
 
     /* run():
@@ -129,6 +134,10 @@ public class KeyManager implements KeyListener, Runnable {
     */
     
     public void processKey(int key) {
+        if (Main.gameClient.state instanceof Game) { // walking and chat (2026)
+            ((Game) Main.gameClient.state).keyPressed(key);
+            return;
+        }
         int field = Main.gameClient.state.currentTextField();
         switch (key) {
             case KeyEvent.VK_ENTER:
