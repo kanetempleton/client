@@ -7,7 +7,7 @@ It started as the client half of the first multiplayer game I tried to write, in
 hand-rolled render loop, buttons, text input and a NIO socket to
 [kanetempleton/TCPServer](https://github.com/kanetempleton/TCPServer).
 
-**Play it in a browser or on a phone:** https://kanetempleton.com/play/java-game
+**Play it in a browser or on a phone:** https://kanetempleton.com/play/floor-is-lava
 
 In 2019 it had a login screen and, behind it, a screen that said "render gameplay here". That is where the project
 stopped. The 2026 release adds what was meant to come next: a shared map you walk around with other players,

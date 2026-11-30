@@ -42,7 +42,7 @@
                    color: #fff; font: bold 15px Verdana, sans-serif; letter-spacing: 1px; box-shadow: 0 4px 0 #400; touch-action: manipulation; }
         #chatBtn:active { transform: translateY(3px); box-shadow: 0 1px 0 #400; }
         a { color: #7fd1ff; }
-        /* inside the site's /play/java-game page: the game on top, the packet log under it */
+        /* inside the site's /play/floor-is-lava page: the game on top, the packet log under it */
         body.embed #wrap { padding: 0; display: block; }
         body.embed #window { border: 0; }
         body.embed #wire { padding: 8px 8px 8px; min-width: 0; }
@@ -50,6 +50,16 @@
         body.embed #wire p.lead { display: block; }
         body.embed #log { height: 180px; }
         body.embed.touch #log { height: 130px; }
+
+        /* phones held sideways: the screen is sized to fit the phone's height, with the D-pad
+           on its left and CHAT on its right, so everything is on screen at once */
+        body.landscape #window { flex-basis: 100%; display: flex; align-items: center; justify-content: center; gap: 10px;
+                                 padding: 4px 6px; box-sizing: border-box; background: #0d0d0d; }
+        body.landscape #titlebar { display: none; }
+        body.landscape canvas { flex: none; }
+        body.touch.in-game.landscape #controls { display: contents; }
+        body.landscape #dpad { order: -1; grid-template-columns: repeat(3, 46px); grid-template-rows: repeat(3, 46px); }
+        body.landscape #chatBtn { width: 64px; height: 64px; font-size: 12px; }
     </style>
 </head>
 <body>
@@ -88,6 +98,38 @@ if ((window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || /An
 <!-- JBend fills this in (set game2018-ws ...). Left as it is, game.js connects to ws://<this host>:8092/ -->
 <script>window.GAME2018 = { ws: "{{jbend:game2018-ws}}" };</script>
 <script src="game.js"></script>
+<script>
+// Phones held sideways. The canvas is normally as wide as the page, which in landscape makes it
+// taller than the screen and pushes the controls below it. Instead, size it to the screen's height
+// and put the controls beside it. Inside the site's page this frame can't see the phone's screen,
+// so the page sends its size (gameViewport); on its own, the window is the screen.
+(function () {
+    var body = document.body, canvas = document.getElementById('canvas'), wrap = document.getElementById('wrap');
+    var fitTo = null;
+    function layout() {
+        var vw = fitTo ? fitTo.w : window.innerWidth, vh = fitTo ? fitTo.h : window.innerHeight;
+        var land = body.classList.contains('touch') && vw > vh && vh < 640;
+        if (body.classList.contains('landscape') !== land) body.classList.toggle('landscape', land);
+        if (!land) { canvas.style.width = ''; return; }
+        var beside = body.classList.contains('in-game') ? 138 + 64 + 4 * 10 : 0;   // the D-pad, CHAT and the gaps
+        var w = Math.min((vh - 8) * 4 / 3, wrap.clientWidth - beside - 12);
+        canvas.style.width = Math.max(200, Math.floor(w)) + 'px';
+    }
+    window.addEventListener('message', function (e) {
+        if (e.origin !== location.origin || !e.data || !e.data.gameViewport) return;
+        fitTo = e.data.gameViewport;
+        layout();
+    });
+    window.addEventListener('resize', layout);
+    window.addEventListener('orientationchange', function () { setTimeout(layout, 300); });
+    // going into or out of the game shows or hides the controls
+    new MutationObserver(function () {
+        var inGame = body.classList.contains('in-game');
+        if (inGame !== layout.inGame) { layout.inGame = inGame; layout(); }
+    }).observe(body, { attributes: true, attributeFilter: ['class'] });
+    layout();
+})();
+</script>
 <script>
 // Embedded in a page of the same site: tell it how tall the game is, whenever that changes.
 (function () {
