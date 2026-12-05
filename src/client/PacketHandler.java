@@ -73,11 +73,16 @@ public class PacketHandler {
             String[] m = data.split(" ");
             if (m[1].equals("GONE"))
                 World.npcGone(Integer.parseInt(m[0]));
-            else
+            else {
                 World.npc(Integer.parseInt(m[0]), m[1], Integer.parseInt(m[2]), Integer.parseInt(m[3]), m[4]);
+                World.npcExtra(Integer.parseInt(m[0]), m);
+            }
         }
         else if (type.equals(Packet.FX)) {
             World.fx(data.split(" "));
+        }
+        else if (type.equals(Packet.AMMO)) {          // "<shots>": your blaster (the moon)
+            World.setAmmo(Integer.parseInt(data.trim()));
         }
         else if (type.equals(Packet.MODE)) {          // "MENU <in lobby> <game on>", "SOLO" or "MULTI"
             World.setMode(data.trim().split(" "));

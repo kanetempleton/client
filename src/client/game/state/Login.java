@@ -79,6 +79,18 @@ public class Login extends ClientState {
         if (state==3) {
             g.setColor(Color.cyan);
             g.drawString("LOADING! Please wait...", 100, 250);
+            if (System.currentTimeMillis() - loadingSince > 10000) {
+                // no answer in 10 seconds: never leave someone on this screen. Start a fresh connection.
+                queued = null;
+                returnToMain();
+                message = "The server didn't answer. Try again.";
+                Main.serverClient.dropConnection();
+            }
+        }
+        if (state==0 && message != null) {
+            g.setColor(new Color(0xff5252));
+            g.setFont(new Font(Font.DIALOG, Font.PLAIN, 16));
+            g.drawString(message, 400 - g.getFontMetrics().stringWidth(message) / 2, 40);
         }
         //g.setColor(Color.red);
         //g.drawRect(20, 30, 60, 50);
@@ -93,6 +105,29 @@ public class Login extends ClientState {
     // the login boxes (2026)
     public static final int BOX_X = 250, BOX_W = 300, BOX_H = 44, USER_Y = 168, PASS_Y = 248;
     public String reason;   // why the server said no
+    public String message;  // shown over the title screen, like "The server didn't answer."
+
+    /* A login (GUEST, or LOGIN with the name and password) goes out as soon as there's a connection to send it on.
+       Clicked while the connection is being made (just after logging out, or after the server restarted), it waits
+       for the server's CONNECT instead of being lost, which used to leave "LOADING! Please wait..." up forever. */
+    public static volatile String[] queued;
+    private long loadingSince;
+
+    public void login(String type, String text) {
+        message = null;
+        loading();
+        if (!Main.serverClient.send(type, text))
+            queued = new String[] { type, text };
+    }
+
+    /** called by the network thread when the server has given this connection its id */
+    public static void connected() {
+        String[] q = queued;
+        if (q != null) {
+            queued = null;
+            Main.serverClient.send(q[0], q[1]);
+        }
+    }
 
     private void box(Graphics g, String label, String text, int y, boolean active) {
         g.setFont(new Font(Font.DIALOG, Font.BOLD, 13));
@@ -152,6 +187,7 @@ public class Login extends ClientState {
     */
     
     public void returnToMain() {
+        message = null;
         absState=1;
         state=0;
         listeningForText=false;
@@ -169,6 +205,7 @@ public class Login extends ClientState {
     */
     public void loading() {
         state=3;
+        loadingSince = System.currentTimeMillis();
         listeningForText=false;
         hide(ButtonHandler.LOGIN);
         hide(ButtonHandler.GUEST);
@@ -181,11 +218,14 @@ public class Login extends ClientState {
     }
     
     public void invalidLogin(String why) {
+        queued = null;
         reason = why == null ? null : why.trim();
         enterLoginCredentials(true);
     }
     
     public void acceptLogin() {
+        queued = null;
+        message = null;
         System.out.println("load game state.");
         Main.gameClient.activateGameState();
     }

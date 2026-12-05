@@ -109,6 +109,7 @@ public class Game extends ClientState {
                 WorldArt.volcano((Graphics2D) g, f.x, f.y, f.x * TILE, MAP_Y + f.y * TILE, now);
                 WorldArt.landing((Graphics2D) g, f, now);
             }
+        WorldArt.slams((Graphics2D) g, now);
         WorldArt.lasers((Graphics2D) g, now);
         WorldArt.npcs((Graphics2D) g, dt, now);
 
@@ -134,6 +135,11 @@ public class Game extends ClientState {
             g.setColor(p.id == World.me() ? Color.white : NAME);
             g.drawString(p.name, px + TILE / 2 - w / 2, py - 3);
             g2.setComposite(AlphaComposite.SrcOver);
+        }
+
+        if (World.hasMap()) {
+            WorldArt.skies(g2, now);   // the moon: UFOs and their beams, shots, your blaster
+            WorldArt.moonHud(g2, now);
         }
 
         // you fell in
@@ -178,6 +184,7 @@ public class Game extends ClientState {
     }
 
     private static final Color LAVA_TEXT = new Color(0xff5a1f);
+    public static volatile boolean repeat;   // the key just pressed was already down (set by KeyManager)
 
     private static String deathText(String cause) {
         switch (cause) {
@@ -186,6 +193,10 @@ public class Game extends ClientState {
             case "SNAKE": return "BITTEN BY A SNAKE";
             case "ALIEN": return "SLICED BY AN ALIEN";
             case "LASER": return "ZAPPED BY A LASER";
+            case "CRATER": return "YOU FELL INTO A CRATER";
+            case "UFO": return "ABDUCTED BY A UFO";
+            case "BOSS": return "TORN APART BY THE OVERLORD";
+            case "SLAM": return "FLATTENED BY THE OVERLORD";
             default: return "YOU FELL IN THE LAVA";
         }
     }
@@ -314,6 +325,13 @@ public class Game extends ClientState {
             case KeyEvent.VK_LEFT: dir = "W"; break;
             case KeyEvent.VK_RIGHT: dir = "E"; break;
             case KeyEvent.VK_ENTER: chatting = true; return;
+            case KeyEvent.VK_SPACE:   // the moon: fire your blaster, or, caught in a UFO's beam, one press toward breaking free
+                if (World.beam(World.me()) != null) {
+                    if (!repeat)
+                        Main.serverClient.outputHandler.sendMessage(Packet.MASH, "");
+                } else if (World.ammo() > 0 && World.isAlive(World.me()))
+                    Main.serverClient.outputHandler.sendMessage(Packet.FIRE, "");
+                return;
             case KeyEvent.VK_ESCAPE:
                 if (!World.mode().equals("MENU"))
                     Main.serverClient.outputHandler.sendMessage(Packet.MODE, "MENU");
@@ -333,6 +351,7 @@ public class Game extends ClientState {
         long now = System.currentTimeMillis();
         if (dir != null && now - lastStep >= World.stepMs() + 10) { // holding a key repeats it; the server allows a step every 110 ms (240 on the moon)
             lastStep = now;
+            World.setFacing(dir);   // the server aims your blaster the way you last walked
             Main.serverClient.outputHandler.sendMessage(Packet.MOVE, dir);
         }
     }

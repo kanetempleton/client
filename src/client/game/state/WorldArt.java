@@ -128,9 +128,11 @@ public class WorldArt {
                 }
                 break;
             }
-            case 'O':                                         // a crater
-                g.setColor(c(0x6f6f6f)); g.fillOval(px + 2, py + 2, 28, 28);
-                g.setColor(c(0x4a4a4a)); g.fillOval(px + 7, py + 7, 20, 20);
+            case 'O':                                         // a crater: a deep pit now (walk in and you fall in)
+                g.setColor(c(0xbdbdbd)); g.fillOval(px, py, 30, 30);
+                g.setColor(c(0x5a5a5a)); g.fillOval(px + 3, py + 3, 26, 26);
+                g.setPaint(new java.awt.RadialGradientPaint(px + 17f, py + 18f, 11f, new float[]{0f, 0.7f, 1f}, new Color[]{Color.black, c(0x111111), c(0x3a3a3a)}));
+                g.fillOval(px + 5, py + 6, 22, 22);
                 break;
             default:
         }
@@ -223,7 +225,7 @@ public class WorldArt {
 
     // ------------------------------------------------------------ creatures
 
-    static double speed(String kind) { return kind.equals("CAR") ? 4.2 : kind.equals("SNAKE") ? 2.8 : 1.8; }
+    static double speed(String kind) { return kind.equals("CAR") ? 4.2 : kind.equals("SNAKE") ? 2.8 : kind.equals("UFO") ? 2.8 : kind.equals("BOSS") ? 2.6 : 1.8; }
 
     static void npcs(Graphics2D g, double dt, long now) {
         for (World.Npc n : World.npcs()) {
@@ -253,6 +255,17 @@ public class WorldArt {
                 g.setColor(c(0x33691e)); g.fill(new Ellipse2D.Double(7, -4.5, 12, 9));
                 g.setColor(c(0xffeb3b)); g.fillRect(14, -3, 2, 2); g.fillRect(14, 1, 2, 2);
                 if ((now / 200) % 2 == 1) { g.setColor(c(0xe53935)); g.drawLine(18, 0, 23, 0); g.drawLine(23, 0, 25, -2); g.drawLine(23, 0, 25, 2); }
+            } else if (n.kind.equals("BLASTER")) {          // a blaster lying on the ground: walk over it to pick it up
+                double pulse = 0.5 + 0.5 * Math.sin(now / 180.0 + n.id);
+                g.setColor(c(0xffd54f, 0.18 + 0.22 * pulse)); g.fill(new Ellipse2D.Double(-12 - 2 * pulse, -12 - 2 * pulse, 24 + 4 * pulse, 24 + 4 * pulse));
+                gun(g, 0, 1, "E", 1.15);
+                g.setColor(c(0xffd54f)); g.fillOval(4, -16, 12, 12);
+                g.setColor(c(0x1a1200)); g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 9));
+                String t = "" + n.shots; g.drawString(t, 10 - g.getFontMetrics().stringWidth(t) / 2, -7);
+            } else if (n.kind.equals("UFO")) {
+                // drawn above the players (skies)
+            } else if (n.kind.equals("BOSS")) {
+                overlord(g, n, now);
             } else {                                          // an alien: green, big black eyes; it glows red when it aims
                 if (World.effectAt("AIM", n.x, n.y) != null) { g.setColor(c(0xff1e1e, 0.3 + 0.3 * Math.sin(now / 50.0))); g.fillOval(-17, -17, 34, 34); }
                 g.setColor(c(0x76ff03)); g.setStroke(new BasicStroke(2)); g.drawLine(-5, -10, -9, -16); g.drawLine(5, -10, 9, -16); g.setStroke(new BasicStroke(1));
@@ -264,6 +277,178 @@ public class WorldArt {
                 g.setColor(c(0x9e9e9e)); g.fillRect(6, 6, 9, 3);
             }
             g.setTransform(saved);
+        }
+    }
+
+    // ------------------------------------------------------------ the moon (2026-12)
+
+    /** a ray gun: the blasters on the ground, and the one in your hand */
+    static void gun(Graphics2D g, double x, double y, String dir, double k) {
+        AffineTransform saved = g.getTransform();
+        g.translate(x, y);
+        g.rotate(dir.equals("N") ? -Math.PI / 2 : dir.equals("S") ? Math.PI / 2 : dir.equals("W") ? Math.PI : 0);
+        g.scale(k, k);
+        g.setColor(c(0x455a64)); g.fillRect(-6, 1, 4, 7);
+        g.setColor(c(0xcfd8dc)); g.fillRect(-8, -3, 12, 6);
+        g.setColor(c(0x90a4ae)); g.fillRect(4, -2, 6, 4);
+        g.setColor(c(0xff1744)); g.fillRect(9, -3, 3, 6);
+        g.setColor(c(0x80deea)); g.fillRect(-5, -2, 2, 4); g.fillRect(-1, -2, 2, 4);
+        g.setTransform(saved);
+    }
+
+    /** the Overlord: a big purple alien in a crown, its health over its head */
+    static void overlord(Graphics2D g, World.Npc n, long now) {
+        boolean mad = World.effectAt("AIM", n.x, n.y) != null || World.effectAt("SLAM", n.x, n.y) != null;
+        g.setColor(c(0xaa00ff, 0.18 + 0.12 * Math.sin(now / 160.0))); g.fillOval(-25, -25, 50, 50);
+        if (mad) { g.setColor(c(0xff1744, 0.3 + 0.3 * Math.sin(now / 45.0))); g.fillOval(-23, -23, 46, 46); }
+        AffineTransform saved = g.getTransform();
+        g.scale(1.55, 1.55);
+        g.setColor(c(0x7b1fa2)); g.fill(new Ellipse2D.Double(-11, -13, 22, 20)); g.fillRect(-7, 4, 14, 10);
+        g.setColor(c(0xffca28)); g.fillPolygon(new int[]{-8, -8, -4, 0, 4, 8, 8}, new int[]{-10, -17, -13, -19, -13, -17, -10}, 7);
+        g.setColor(mad ? c(0xff1744) : c(0xff5252));
+        g.fill(AffineTransform.getRotateInstance(-0.4, -4, -4).createTransformedShape(new Ellipse2D.Double(-7.5, -8.5, 7, 9)));
+        g.fill(AffineTransform.getRotateInstance(0.4, 4, -4).createTransformedShape(new Ellipse2D.Double(0.5, -8.5, 7, 9)));
+        g.setColor(Color.black); g.fillRect(-4, 6, 8, 2);
+        g.setTransform(saved);
+        int w = 46;
+        double k = Math.max(0, (double) n.hp / n.max);
+        g.setColor(new Color(0, 0, 0, 180)); g.fillRect(-w / 2 - 1, -40, w + 2, 8);
+        g.setColor(k > 0.5 ? c(0x76ff03) : k > 0.25 ? c(0xffd600) : c(0xff1744)); g.fillRect(-w / 2, -39, (int) (w * k), 6);
+        g.setColor(c(0xe1bee7)); g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 9));
+        String t = "OVERLORD " + n.hp + "/" + n.max; g.drawString(t, -g.getFontMetrics().stringWidth(t) / 2, -43);
+    }
+
+    /** under the players: where the Overlord's slam is about to land */
+    static void slams(Graphics2D g, long now) {
+        for (World.Fx f : World.effects()) {
+            if (!f.kind.equals("SLAM") || f.until <= now)
+                continue;
+            double k = Math.min(1, (double) (now - f.at) / Math.max(1, f.until - f.at));
+            g.setColor(c(0xff1744, Math.min(1, 0.15 + 0.3 * k + 0.1 * Math.sin(now / 50.0))));
+            for (int dy = -f.len; dy <= f.len; dy++)
+                for (int dx = -f.len; dx <= f.len; dx++)
+                    if (Math.abs(dx) + Math.abs(dy) <= f.len)
+                        g.fillRect((f.x + dx) * TILE, MAP_Y + (f.y + dy) * TILE, TILE, TILE);
+            double r = (f.len + 0.5) * TILE * (1 - k * 0.85);
+            g.setColor(c(0xffd200, 0.9)); g.setStroke(new BasicStroke(3));
+            g.draw(new Ellipse2D.Double(f.x * TILE + 16 - r, MAP_Y + f.y * TILE + 16 - r, 2 * r, 2 * r));
+            g.setStroke(new BasicStroke(1));
+        }
+    }
+
+    /** above the players: shots, hits, the slam's shockwave, UFOs and their beams, and your blaster */
+    static void skies(Graphics2D g, long now) {
+        for (World.Fx f : World.effects()) {
+            if (f.until <= now)
+                continue;
+            int cx = f.x * TILE + 16, cy = MAP_Y + f.y * TILE + 16;
+            if (f.kind.equals("SHOT")) {
+                double k = (f.until - now) / 260.0;
+                int vx = f.dir.equals("E") ? 1 : f.dir.equals("W") ? -1 : 0, vy = f.dir.equals("S") ? 1 : f.dir.equals("N") ? -1 : 0;
+                int x1 = (f.x + vx * f.len) * TILE + 16, y1 = MAP_Y + (f.y + vy * f.len) * TILE + 16;
+                g.setColor(c(0xffd54f, k)); g.setStroke(new BasicStroke(7)); g.drawLine(cx + vx * 12, cy + vy * 12, x1, y1);
+                g.setColor(c(0xffffff, k)); g.setStroke(new BasicStroke(2)); g.drawLine(cx + vx * 12, cy + vy * 12, x1, y1);
+                g.setStroke(new BasicStroke(1));
+            } else if (f.kind.equals("HIT")) {
+                double k = 1 - (f.until - now) / 600.0;
+                double r = 6 + 18 * k;
+                g.setColor(c(0xff9100, 1 - k)); g.fill(new Ellipse2D.Double(cx - r, cy - r, 2 * r, 2 * r));
+                r = 3 + 9 * k;
+                g.setColor(c(0xffffa0, 1 - k)); g.fill(new Ellipse2D.Double(cx - r, cy - r, 2 * r, 2 * r));
+                g.setColor(c(0x76ff03, 1 - k));
+                for (int i = 0; i < 8; i++)
+                    g.fillRect((int) (cx + Math.cos(i * Math.PI / 4) * 26 * k) - 2, (int) (cy + Math.sin(i * Math.PI / 4) * 26 * k) - 2, 4, 4);
+            } else if (f.kind.equals("BOOM")) {
+                double k = 1 - (f.until - now) / 700.0, r = (f.len + 0.7) * TILE * k;
+                g.setColor(c(0xff5000, 0.4 * (1 - k))); g.fill(new Ellipse2D.Double(cx - r, cy - r, 2 * r, 2 * r));
+                g.setColor(c(0xffffff, 1 - k)); g.setStroke(new BasicStroke(6)); g.draw(new Ellipse2D.Double(cx - r, cy - r, 2 * r, 2 * r));
+                g.setStroke(new BasicStroke(1));
+            }
+        }
+        java.util.Map<Integer, long[]> beams = World.beams();
+        java.util.Map<Integer, World.Player> byId = new java.util.HashMap<>();
+        for (World.Player p : World.players())
+            byId.put(p.id, p);
+        for (World.Npc n : World.npcs()) {
+            if (!n.kind.equals("UFO"))
+                continue;
+            World.Player victim = null;
+            for (java.util.Map.Entry<Integer, long[]> e : beams.entrySet())
+                if (e.getValue()[0] == n.id)
+                    victim = byId.get(e.getKey());
+            // beaming someone up it hangs well above them, so you can see them in the beam
+            double cx = n.dx * TILE + 16, cy = MAP_Y + n.dy * TILE + (victim != null ? -26 : 6) + Math.sin(now / 250.0 + n.id) * 3;
+            if (victim != null) {
+                double vx = victim.dx * TILE + 16, vy = MAP_Y + victim.dy * TILE + 30;
+                g.setPaint(new java.awt.GradientPaint(0f, (float) cy, c(0xb2ff59, 0.75), 0f, (float) vy, c(0xb2ff59, 0.15)));
+                Path2D cone = new Path2D.Double();
+                cone.moveTo(cx - 8, cy + 4); cone.lineTo(cx + 8, cy + 4); cone.lineTo(vx + 18, vy); cone.lineTo(vx - 18, vy); cone.closePath();
+                g.fill(cone);
+                for (int i = 0; i < 6; i++) {
+                    double t = ((now / 600.0) + i / 6.0) % 1;
+                    g.setColor(c(0xffffff, 1 - t)); g.fillRect((int) (vx - 12 + (i * 37) % 24), (int) (vy - t * (vy - cy)), 2, 2);
+                }
+            } else {
+                g.setColor(new Color(0, 0, 0, 76)); g.fill(new Ellipse2D.Double(n.dx * TILE + 4, MAP_Y + n.dy * TILE + 22, 24, 8));
+            }
+            AffineTransform saved = g.getTransform();
+            g.translate(cx, cy);
+            g.scale(1.25, 1.25);
+            g.setColor(c(0x80deea)); g.fill(new java.awt.geom.Arc2D.Double(-8, -11, 16, 14, 0, 180, java.awt.geom.Arc2D.PIE));
+            g.setColor(c(0x90a4ae)); g.fill(new Ellipse2D.Double(-19, -6, 38, 12));
+            g.setColor(c(0x546e7a)); g.fill(new java.awt.geom.Arc2D.Double(-19, -1, 38, 6, 180, 180, java.awt.geom.Arc2D.PIE));
+            int[] lights = {0xff1744, 0xffea00, 0x00e676, 0x2979ff, 0xff4081};
+            for (int j = 0; j < 5; j++) {
+                g.setColor(c(lights[(int) ((j + now / 160) % 5)]));
+                g.fillRect(-14 + j * 7, -1, 3, 3);
+            }
+            g.setTransform(saved);
+        }
+        // a bar over anyone (else) being beamed up: how close they are to breaking free
+        for (java.util.Map.Entry<Integer, long[]> e : beams.entrySet()) {
+            World.Player p = byId.get(e.getKey());
+            if (p == null || p.id == World.me())
+                continue;
+            long[] b = e.getValue();
+            int x = (int) (p.dx * TILE) + 16, y = MAP_Y + (int) (p.dy * TILE) - 14;
+            g.setColor(new Color(0, 0, 0, 180)); g.fillRect(x - 21, y - 4, 42, 7);
+            g.setColor(c(0x4fc3f7)); g.fillRect(x - 20, y - 3, (int) (40 * Math.min(1, (double) b[3] / b[2])), 5);
+        }
+        // your blaster, pointing the way it will fire
+        World.Player mine = World.myPlayer();
+        if (mine != null && World.ammo() > 0 && World.isAlive(World.me()) && World.beam(World.me()) == null) {
+            String d = World.facing();
+            int vx = d.equals("E") ? 1 : d.equals("W") ? -1 : 0, vy = d.equals("S") ? 1 : d.equals("N") ? -1 : 0;
+            gun(g, mine.dx * TILE + 16 + vx * 14, MAP_Y + mine.dy * TILE + 18 + vy * 12, d, 0.9);
+        }
+    }
+
+    /** the bottom of the moon's map: your shots; caught in a beam, how to get out */
+    static void moonHud(Graphics2D g, long now) {
+        World.Player mine = World.myPlayer();
+        if (World.worldN() != 6 || mine == null)
+            return;
+        long[] b = World.beam(World.me());
+        if (World.ammo() > 0 && World.isAlive(World.me()) && b == null) {
+            g.setColor(new Color(0, 0, 0, 166)); g.fillRect(6, Game.CHAT_Y - 34, 220, 28);
+            gun(g, 24, Game.CHAT_Y - 20, "E", 1);
+            g.setColor(c(0xffd54f)); g.setFont(new Font(Font.DIALOG, Font.BOLD, 14));
+            g.drawString("x" + World.ammo() + "   SPACE to fire", 42, Game.CHAT_Y - 14);
+        }
+        if (b != null) {
+            // in the half of the map you're not in, so you can watch the UFO and its beam
+            long left = Math.max(0, b[1] - now);
+            int top = mine.dy < World.height() / 2.0 ? Game.CHAT_Y - 132 : MAP_Y + 10, y0 = top - 200;
+            g.setColor(new Color(0, 20, 0, 200)); g.fillRect(150, top, 500, 122);
+            g.setColor(c(0xb2ff59)); g.setStroke(new BasicStroke(3)); g.drawRect(150, top, 500, 122); g.setStroke(new BasicStroke(1));
+            Game.centered(g, "A UFO HAS YOU!", y0 + 232, new Font(Font.DIALOG, Font.BOLD, 28));
+            g.setColor(Color.white);
+            Game.centered(g, "Mash SPACE as fast as you can!", y0 + 258, new Font(Font.DIALOG, Font.PLAIN, 17));
+            g.setColor(c(0x222222)); g.fillRect(180, y0 + 270, 440, 22);
+            g.setColor(c(0x4fc3f7)); g.fillRect(180, y0 + 270, (int) (440 * Math.min(1, (double) b[3] / b[2])), 22);
+            g.setColor(Color.white); Game.centered(g, b[3] + " / " + b[2], y0 + 287, new Font(Font.DIALOG, Font.BOLD, 16));
+            g.setColor(c(0xff5252)); g.fillRect(180, y0 + 300, (int) (440 * left / 10000), 7);
+            g.setColor(c(0xffcdd2)); Game.centered(g, String.format("%.1fs", left / 1000.0), y0 + 318, new Font(Font.DIALOG, Font.PLAIN, 13));
         }
     }
 

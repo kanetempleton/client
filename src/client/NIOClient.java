@@ -74,6 +74,7 @@ public class NIOClient implements Runnable {
             System.out.println("Successfully connected to "+ServerIP+":"+ServerPort);
             connected=true;
             outputHandler = new OutputHandler(socketChannel);
+            current = socketChannel;
             
             //sendMessage(Packet.CONNECT,"salt",socketChannel);
             
@@ -84,7 +85,7 @@ public class NIOClient implements Runnable {
             
             BufferedReader br = new BufferedReader(new InputStreamReader(System.in));
             String build = "";
-            while (!closeConnection) {
+            while (!closeConnection && socketChannel.isOpen()) {   // closed by dropConnection() too
                 
                 //gameClient.loop();
                 
@@ -155,9 +156,11 @@ public class NIOClient implements Runnable {
                                 if (p.getType().equals(Packet.CONNECT)) {
                                     serverID = Integer.parseInt(p.getData().split(" ")[2]);
                                     System.out.println("Successfully registered with server. Your ID is "+serverID);
+                                    client.game.state.Login.connected();   // send a login that was waiting for this
                                 }
                                 if (p.getType().equalsIgnoreCase(Packet.DISCONNECT)) {
                                     System.out.println("Disconnecting...");
+                                    serverID = -1;   // nothing more goes out on this connection
                                     socketChannel.close();
                                     closeConnection=true;
                                     break;
@@ -174,8 +177,9 @@ public class NIOClient implements Runnable {
             
             
             
-        } catch (IOException ex) {
-            System.out.println("oh no an io exception");
+        } catch (IOException | RuntimeException ex) {
+            // a server that's down, or a connection closed under us (CancelledKeyException): run() connects again
+            System.out.println("Connection ended: " + ex);
         }
         
         //close
@@ -210,19 +214,49 @@ public class NIOClient implements Runnable {
         return serverID;
     }
 
+    private volatile SocketChannel current;   // the connection right now, or null between connections
+
+    /** send(type, text): sends a packet if there's a connection the server has given an id. false if not. */
+    public boolean send(String type, String text) {
+        if (serverID < 0 || current == null || !current.isOpen() || outputHandler == null)
+            return false;
+        outputHandler.sendMessage(type, text);
+        return true;
+    }
+
+    /** dropConnection(): closes the connection, so run() makes a fresh one */
+    public void dropConnection() {
+        SocketChannel c = current;
+        try {
+            if (c != null)
+                c.close();
+        } catch (IOException e) { /* closing anyway */ }
+    }
+
     /* run():
         called when the NIOClient thread is started in Main
         just connects to server and enters infinite loop
     */
     @Override
     public void run() {
-        do {
+        // Always connect again when a connection ends: straight away after logging out, and every 1.5 seconds
+        // while the server is down (it restarts whenever a new version is deployed). It used to give up.
+        while (true) {
+            boolean loggedOut = reconnect;
             reconnect = false;
             serverID = -1;
             connected = false;
+            current = null;
+            if (!loggedOut) {
+                try { Thread.sleep(first ? 0 : 1500); } catch (InterruptedException e) { return; }
+            }
+            first = false;
             connectToServer();
-        } while (reconnect);
+            current = null;
+            serverID = -1;
+        }
     }
+    private boolean first = true;
     
     /** sendMessage(type,text,s)
      * sends a message to server

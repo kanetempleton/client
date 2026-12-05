@@ -45,6 +45,8 @@ public class KeyManager implements KeyListener, Runnable {
     */
     @Override
     public void keyPressed(KeyEvent e) {
+        // a key already down is the keyboard repeating it: mashing to escape a UFO only counts real presses
+        client.game.state.Game.repeat = e.getKeyCode() < keys.length && keys[e.getKeyCode()];
         if (e.getKeyCode() < keys.length)
             keys[e.getKeyCode()] = true;
         //System.out.println(e.getKeyCode());

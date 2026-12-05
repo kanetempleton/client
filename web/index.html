@@ -60,6 +60,18 @@
         body.touch.in-game.landscape #controls { display: contents; }
         body.landscape #dpad { order: -1; grid-template-columns: repeat(3, 46px); grid-template-rows: repeat(3, 46px); }
         body.landscape #chatBtn { width: 64px; height: 64px; font-size: 12px; }
+
+        /* the moon: FIRE your blaster, or, caught in a UFO's beam, tap ESCAPE as fast as you can */
+        #btns { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+        #fireBtn { display: none; width: 84px; height: 84px; border-radius: 50%; border: 3px solid #b8860b; color: #2a1a00;
+                   background: radial-gradient(circle at 35% 30%, #ffe082, #e0a000); font: bold 17px Arial, sans-serif;
+                   box-shadow: 0 4px 0 #6d4c00; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+        #fireBtn:active { transform: translateY(3px); box-shadow: 0 1px 0 #6d4c00; }
+        body.touch.can-fire #fireBtn { display: block; }
+        body.escaping #fireBtn { color: #fff; border-color: #01579b; background: radial-gradient(circle at 35% 30%, #81d4fa, #0277bd);
+                                 box-shadow: 0 4px 0 #01395f; animation: escape 0.35s infinite alternate; }
+        @keyframes escape { from { transform: scale(1); } to { transform: scale(1.08); } }
+        body.landscape #fireBtn { width: 64px; height: 64px; font-size: 13px; }
     </style>
 </head>
 <body>
@@ -81,7 +93,10 @@ if ((window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || /An
                 <button type="button" class="e" data-dir="E" aria-label="Right">&#9654;</button>
                 <button type="button" class="s" data-dir="S" aria-label="Down">&#9660;</button>
             </div>
-            <button type="button" id="chatBtn">CHAT</button>
+            <div id="btns">
+                <button type="button" id="fireBtn">FIRE</button>
+                <button type="button" id="chatBtn">CHAT</button>
+            </div>
         </div>
     </div>
     <div id="wire">

@@ -41,6 +41,9 @@ public class Packet {
     public static final String SPECTATE = "SPECTATE";
     public static final String ROSTER = "ROSTER";
     public static final String VOTES = "VOTES";
+    public static final String FIRE = "FIRE";       // the moon: fire your blaster
+    public static final String MASH = "MASH";       // the moon: one press toward escaping a UFO's beam
+    public static final String AMMO = "AMMO";       // the moon: your blaster's shots
     
     private String packetType,packetData;
     private int packetID;

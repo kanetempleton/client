@@ -60,6 +60,7 @@ public class World {
         public String kind, dir;
         public int x, y;
         public double dx, dy;
+        public int shots, hp, max = 1;   // a blaster's shots; the Overlord's health
 
         Npc(int id, String kind, int x, int y) {
             this.id = id;
@@ -123,6 +124,8 @@ public class World {
         hotSince.clear();
         roster.clear();
         votes.clear();
+        beams.clear();
+        ammo = 0;
     }
 
     public static synchronized void setRoster(String list) {
@@ -160,6 +163,7 @@ public class World {
         stepMs = step;
         npcs.clear();
         effects.clear();
+        beams.clear();
         hot.clear();
         stone.clear();
         hotSince.clear();
@@ -178,10 +182,55 @@ public class World {
     }
 
     public static synchronized void npcGone(int id) { npcs.remove(id); }
+
+    /** the rest of an NPC line: a blaster's shots, or the Overlord's health and its most */
+    public static synchronized void npcExtra(int id, String[] m) {
+        Npc n = npcs.get(id);
+        if (n == null)
+            return;
+        try {
+            if (n.kind.equals("BLASTER") && m.length > 5)
+                n.shots = Integer.parseInt(m[5]);
+            if (n.kind.equals("BOSS") && m.length > 6) {
+                n.hp = Integer.parseInt(m[5]);
+                n.max = Math.max(1, Integer.parseInt(m[6]));
+            }
+        } catch (NumberFormatException e) { /* an older server */ }
+    }
+
+    // ------------------------------------------------------------ the moon (2026-12)
+
+    /** a UFO beaming a player up: {ufo id, until, presses needed, presses so far} */
+    private static final HashMap<Integer, long[]> beams = new HashMap<>();
+    private static int ammo;
+    private static String facing = "S";   // the way you last walked: the server aims your blaster that way
+
+    public static synchronized void setAmmo(int n) { ammo = n; }
+    public static synchronized int ammo() { return ammo; }
+    public static synchronized void setFacing(String d) { facing = d; }
+    public static synchronized String facing() { return facing; }
+    public static synchronized long[] beam(int player) { long[] b = beams.get(player); return b == null ? null : b.clone(); }
+    public static synchronized java.util.Map<Integer, long[]> beams() { return new HashMap<>(beams); }
     public static synchronized List<Npc> npcs() { return new ArrayList<>(npcs.values()); }
 
     /** "RUMBLE x y ms", "RATTLE x y ms", "AIM x y dir len ms", "ZAP x y dir len" */
     public static synchronized void fx(String[] m) {
+        long t0 = System.currentTimeMillis();
+        switch (m[0]) {   // the UFO's beam: about a player, not a place
+            case "BEAM":   // <player id> <ufo id> <ms> <presses>
+                beams.put(Integer.parseInt(m[1]), new long[]{Long.parseLong(m[2]), t0 + Long.parseLong(m[3]), m.length > 4 ? Long.parseLong(m[4]) : 50, 0});
+                return;
+            case "MASH": {
+                long[] b = beams.get(Integer.parseInt(m[1]));
+                if (b != null)
+                    b[3] = Long.parseLong(m[2]);
+                return;
+            }
+            case "FREE":
+                beams.remove(Integer.parseInt(m[1]));
+                return;
+            default:
+        }
         int x = Integer.parseInt(m[1]), y = Integer.parseInt(m[2]);
         switch (m[0]) {
             case "RUMBLE": {
@@ -204,8 +253,21 @@ public class World {
                 effects.add(new Fx(m[0], x, y, m[3], Integer.parseInt(m[4]), Long.parseLong(m[5])));
                 break;
             case "ZAP":
-                effects.removeIf(f -> f.kind.equals("AIM") && f.x == x && f.y == y);
+                effects.removeIf(f -> f.kind.equals("AIM") && f.x == x && f.y == y && f.dir.equals(m[3]));   // the Overlord aims four ways at once
                 effects.add(new Fx(m[0], x, y, m[3], Integer.parseInt(m[4]), 350));
+                break;
+            case "SHOT":   // a player's blaster shot
+                effects.add(new Fx(m[0], x, y, m[3], Integer.parseInt(m[4]), 260));
+                break;
+            case "HIT":
+                effects.add(new Fx(m[0], x, y, "", 0, 600));
+                break;
+            case "SLAM":   // the Overlord's slam: radius (in len), lands in ms
+                effects.add(new Fx(m[0], x, y, "", Integer.parseInt(m[3]), Long.parseLong(m[4])));
+                break;
+            case "BOOM":
+                effects.removeIf(f -> f.kind.equals("SLAM") && f.x == x && f.y == y);
+                effects.add(new Fx(m[0], x, y, "", Integer.parseInt(m[3]), 700));
                 break;
             default:
         }

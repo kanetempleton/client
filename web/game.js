@@ -41,7 +41,7 @@
     var screen = 0;
     var buildText = ['', ''], textField = 0, listeningForText = false;
     var rejectReason = '';
-    var serverID = -1, ws = null, pending = '', connected = false, wantReconnect = true;
+    var serverID = -1, ws = null, pending = '', connected = false, wantReconnect = true, reconnectTimer = 0;
     var decoder = new TextDecoder();
 
     // the world
@@ -56,12 +56,22 @@
 
     function mainMenu() { screen = 0; listeningForText = false; buildText[1] = ''; show(LOGIN, GUEST); leaveWorld(); }
     function enterLoginCredentials(rejected) { if (!rejected) textField = 0; screen = rejected ? 4 : 1; listeningForText = true; show(LOGIN_ENTER, LOGIN_CANCEL); if (touch) typeInto(textField); else canvas.focus(); }
-    function loading() { screen = 3; listeningForText = false; buildText = ['', '']; textField = 0; show(); }
+    function loading() { screen = 3; loadingSince = Date.now(); listeningForText = false; buildText = ['', '']; textField = 0; show(); }
+    // A login (GUEST, or LOGIN with the name and password) goes out as soon as there's a connection to send it on.
+    // Clicked while the connection is being made (just after logging out, or after the server restarted), it waits
+    // for the server's CONNECT instead of being lost, which used to leave "LOADING! Please wait..." up forever.
+    var queuedLogin = null, loadingSince = 0, loggingOut = false;
+    function login(type, text) {
+        rejectReason = '';
+        if (!send(type, text)) queuedLogin = { type: type, text: text };
+        loading();
+    }
     function gameState() { screen = 'game'; show(LOGOUT); document.body.classList.add('in-game'); canvas.focus(); }
     function leaveWorld() {
         map = null; players = {}; me = -1; chatLog = []; typing = false; chatText = ''; held = null;
         bubbling = {}; burning = {}; aliveMap = {}; over = null; diedAt = 0; confetti = [];
         npcs = {}; rumbles = []; rattles = []; aims = []; zaps = []; hotSet = {}; stoneSet = {}; hotSince = {}; worldN = 1; stepMs = 110; lava.phase = 'IDLE';
+        myAmmo = 0; beams = {}; shots = []; blasts = []; slams = []; booms = []; fireButtons();
         mode = 'MENU'; roster = {}; votes = {};
         document.body.classList.remove('in-game');
     }
@@ -82,10 +92,11 @@
     }
 
     function send(type, text) {
-        if (!ws || ws.readyState !== 1 || serverID < 0) return;
+        if (!ws || ws.readyState !== 1 || serverID < 0) return false;
         var p = packet(type, serverID + (text ? ' ' + text : ''));
         ws.send(p);
         log('out', '> ' + (type === 'LOGIN' ? packet(type, serverID + ' ' + text.split(';;')[0] + ';;' + '*'.repeat((text.split(';;')[1] || '').length)) : p));
+        return true;
     }
 
     function connect() {
@@ -108,10 +119,12 @@
         };
         sock.onclose = function () {
             if (ws !== sock) return;
-            connected = false; ws = null;
+            connected = false; ws = null; serverID = -1;
             log('sys', 'connection closed');
-            if (screen === 'game' || screen === 3) { rejectReason = 'Disconnected from server.'; mainMenu(); }
-            if (wantReconnect) setTimeout(connect, 1500);
+            if (screen === 'game' || (screen === 3 && !queuedLogin)) { rejectReason = 'Disconnected from server.'; mainMenu(); }
+            // straight away when we closed it ourselves (logging out); otherwise give a restarting server a moment
+            if (wantReconnect) reconnectTimer = setTimeout(connect, loggingOut ? 0 : 1500);
+            loggingOut = false;
         };
     }
 
@@ -125,11 +138,14 @@
         var w = body.split(' ');
         if (type === 'CONNECT') {
             serverID = parseInt(w[1], 10);
+            if (queuedLogin) { var q = queuedLogin; queuedLogin = null; send(q.type, q.text); loadingSince = Date.now(); }
         } else if (type === 'POLL') {           // "<poll id> ALIVE" -> answer "<poll id> HELLO"
             send('POLL', w[0] + ' ' + (w[1] === 'ALIVE' ? 'HELLO' : 'REJECT'));
         } else if (type === 'WELCOME') {
+            queuedLogin = null;
             gameState();
         } else if (type === 'REJECT') {
+            queuedLogin = null;
             rejectReason = body;
             enterLoginCredentials(true);
         } else if (type === 'TEXT') {
@@ -158,6 +174,9 @@
         } else if (type === 'VOTES') {
             votes = {};
             if (w[0] !== 'NONE') w[0].split(';').forEach(function (e) { var kv = e.split(':'); votes[kv[0]] = parseInt(kv[1], 10); });
+        } else if (type === 'AMMO') {
+            myAmmo = parseInt(w[0], 10) || 0;
+            fireButtons();
         } else if (type === 'WORLD' || type === 'NPC' || type === 'FX' || type === 'HOT') {
             hazardPacket(type, w);
         } else if (type === 'DCONNECT') {
@@ -194,28 +213,36 @@
         { name: 'Desert', blurb: 'Snakes bite.', sky: '#e2c27d' },
         { name: 'Volcano', blurb: 'Eruptions, lava rivers.', sky: '#3b3330' },
         { name: 'City', blurb: 'Cars shove you.', sky: '#9e9e9e' },
-        { name: 'Moon', blurb: 'Slow. Aliens.', sky: '#8d8d8d' }
+        { name: 'Moon', blurb: 'Slow. Aliens, UFOs, blasters.', sky: '#8d8d8d' }
     ];
     var worldN = 1, stepMs = 110;
     var npcs = {};                          // npc id -> {kind, x, y, dir, dx, dy}
     var rumbles = [], rattles = [], aims = [], zaps = [];
+    // the moon (2026-12): your blaster, the UFOs' beams, shots, the Overlord's slams
+    var myAmmo = 0, myFacing = 'S';
+    var beams = {};                         // player id -> {ufo, until, need, count}
+    var shots = [], blasts = [], slams = [], booms = [];
     var hotSet = {};                        // eruption lava: "x,y" -> true (it stays 3 rounds)
     var stoneSet = {};                      // ...and the stone it hardens into (3 more rounds)
     var hotSince = {};                      // when each bit of eruption lava landed, to show it bright at first
     var deathCause = '';
     var CAR_COLORS = ['#e53935', '#1e88e5', '#fdd835', '#43a047', '#fb8c00', '#8e24aa', '#ffffff', '#00acc1'];
-    var CAUSES = { CAR: 'CRUSHED BY A CAR', LAVA: 'YOU FELL IN THE LAVA', RIVER: 'YOU FELL IN THE LAVA', ERUPTION: 'CAUGHT IN THE ERUPTION', SNAKE: 'BITTEN BY A SNAKE', ALIEN: 'SLICED BY AN ALIEN', LASER: 'ZAPPED BY A LASER' };
+    var CAUSES = { CAR: 'CRUSHED BY A CAR', LAVA: 'YOU FELL IN THE LAVA', RIVER: 'YOU FELL IN THE LAVA', ERUPTION: 'CAUGHT IN THE ERUPTION', SNAKE: 'BITTEN BY A SNAKE', ALIEN: 'SLICED BY AN ALIEN', LASER: 'ZAPPED BY A LASER',
+                   CRATER: 'YOU FELL INTO A CRATER', UFO: 'ABDUCTED BY A UFO', BOSS: 'TORN APART BY THE OVERLORD', SLAM: 'FLATTENED BY THE OVERLORD' };
 
     function hazardPacket(type, w) {
         var now = Date.now();
         if (type === 'WORLD') {
             worldN = parseInt(w[0], 10) || 1; stepMs = parseInt(w[2], 10) || 110;
             npcs = {}; rumbles = []; rattles = []; aims = []; zaps = []; hotSet = {}; stoneSet = {}; hotSince = {};
+            beams = {}; shots = []; blasts = []; slams = []; booms = [];
         } else if (type === 'NPC') {
             if (w[1] === 'GONE') { delete npcs[w[0]]; return; }
             var x = parseInt(w[2], 10), y = parseInt(w[3], 10), n = npcs[w[0]];
             if (!n) n = npcs[w[0]] = { kind: w[1], dx: x, dy: y, id: parseInt(w[0], 10) };
             n.x = x; n.y = y; n.dir = w[4];
+            if (n.kind === 'BLASTER') n.shots = parseInt(w[5], 10) || 0;
+            if (n.kind === 'BOSS') { n.hp = parseInt(w[5], 10) || 0; n.max = parseInt(w[6], 10) || 1; }
         } else if (type === 'FX') {
             var fx = { x: parseInt(w[1], 10), y: parseInt(w[2], 10), at: now };
             if (w[0] === 'RUMBLE') {
@@ -225,7 +252,14 @@
             }
             else if (w[0] === 'RATTLE') { fx.until = now + parseInt(w[3], 10); rattles.push(fx); }
             else if (w[0] === 'AIM') { fx.dir = w[3]; fx.len = parseInt(w[4], 10); fx.until = now + parseInt(w[5], 10); aims.push(fx); }
-            else if (w[0] === 'ZAP') { fx.dir = w[3]; fx.len = parseInt(w[4], 10); fx.until = now + 350; zaps.push(fx); aims = aims.filter(function (a) { return a.x !== fx.x || a.y !== fx.y; }); }
+            else if (w[0] === 'ZAP') { fx.dir = w[3]; fx.len = parseInt(w[4], 10); fx.until = now + 350; zaps.push(fx); aims = aims.filter(function (a) { return a.x !== fx.x || a.y !== fx.y || a.dir !== fx.dir; }); }
+            else if (w[0] === 'SHOT') { fx.dir = w[3]; fx.len = parseInt(w[4], 10); fx.until = now + 260; shots.push(fx); }
+            else if (w[0] === 'HIT') { fx.until = now + 600; blasts.push(fx); }
+            else if (w[0] === 'SLAM') { fx.r = parseInt(w[3], 10); fx.until = now + parseInt(w[4], 10); slams.push(fx); }
+            else if (w[0] === 'BOOM') { fx.r = parseInt(w[3], 10); fx.until = now + 700; booms.push(fx); slams = slams.filter(function (s) { return s.x !== fx.x || s.y !== fx.y; }); }
+            else if (w[0] === 'BEAM') { beams[w[1]] = { ufo: w[2], until: now + parseInt(w[3], 10), need: parseInt(w[4], 10) || 50, count: 0 }; fireButtons(); }
+            else if (w[0] === 'MASH') { if (beams[w[1]]) beams[w[1]].count = parseInt(w[2], 10); }
+            else if (w[0] === 'FREE') { delete beams[w[1]]; fireButtons(); }
         } else if (type === 'HOT') {
             hotSet = w[0] === 'NONE' ? {} : tileSet(w[0]);
             stoneSet = !w[1] || w[1] === 'NONE' ? {} : tileSet(w[1]);
@@ -325,9 +359,12 @@
                 g.fillStyle = Math.floor(now / 150) % 2 ? '#ff1744' : '#ffea00';
                 g.font = 'bold 20px Arial, sans-serif'; g.textAlign = 'center'; g.fillText('!', px + 16, py + 8); g.textAlign = 'left';
             }
-        } else if (t === 'O') {                            // a crater
-            g.fillStyle = '#6f6f6f'; g.beginPath(); g.arc(px + 16, py + 16, 14, 0, Math.PI * 2); g.fill();
-            g.fillStyle = '#4a4a4a'; g.beginPath(); g.arc(px + 17, py + 17, 10, 0, Math.PI * 2); g.fill();
+        } else if (t === 'O') {                            // a crater: a deep pit now (walk in and you fall in)
+            g.fillStyle = '#bdbdbd'; g.beginPath(); g.arc(px + 15, py + 15, 15, 0, Math.PI * 2); g.fill();   // the rim
+            g.fillStyle = '#5a5a5a'; g.beginPath(); g.arc(px + 16, py + 16, 13, 0, Math.PI * 2); g.fill();
+            var pit = g.createRadialGradient(px + 17, py + 18, 1, px + 16, py + 17, 11);
+            pit.addColorStop(0, '#000'); pit.addColorStop(0.7, '#111'); pit.addColorStop(1, '#3a3a3a');
+            g.fillStyle = pit; g.beginPath(); g.arc(px + 16, py + 17, 11, 0, Math.PI * 2); g.fill();
         }
     }
 
@@ -377,7 +414,7 @@
         g.fillStyle = '#43a047'; g.beginPath(); g.arc(366, 26, 6, 0, Math.PI * 2); g.fill(); g.beginPath(); g.arc(378, 35, 4, 0, Math.PI * 2); g.fill();
     }
 
-    function npcSpeed(kind) { return kind === 'CAR' ? 4.2 : kind === 'SNAKE' ? 2.8 : 1.8; }
+    function npcSpeed(kind) { return kind === 'CAR' ? 4.2 : kind === 'SNAKE' ? 2.8 : kind === 'UFO' ? 2.8 : kind === 'BOSS' ? 2.6 : 1.8; }
 
     function drawNpcs(dt, now) {
         Object.keys(npcs).forEach(function (id) {
@@ -402,6 +439,16 @@
                 g.fillStyle = '#ffeb3b'; g.fillRect(14, -3, 2, 2); g.fillRect(14, 1, 2, 2);
                 if (Math.floor(now / 200) % 2) { g.strokeStyle = '#e53935'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(18, 0); g.lineTo(23, 0); g.lineTo(25, -2); g.moveTo(23, 0); g.lineTo(25, 2); g.stroke(); }
                 g.lineCap = 'butt';
+            } else if (n.kind === 'BLASTER') {             // a blaster lying on the ground: walk over it to pick it up
+                var pulse = 0.5 + 0.5 * Math.sin(now / 180 + n.id);
+                g.fillStyle = 'rgba(255, 213, 79, ' + (0.18 + 0.22 * pulse) + ')'; g.beginPath(); g.arc(0, 0, 12 + 2 * pulse, 0, Math.PI * 2); g.fill();
+                drawGun(0, 1, 'E', 1.15);
+                g.fillStyle = '#ffd54f'; g.beginPath(); g.arc(10, -10, 6, 0, Math.PI * 2); g.fill();
+                g.fillStyle = '#1a1200'; g.font = 'bold 9px Arial, sans-serif'; g.textAlign = 'center'; g.fillText(n.shots, 10, -7); g.textAlign = 'left';
+            } else if (n.kind === 'UFO') {
+                // drawn above the players (drawSkies)
+            } else if (n.kind === 'BOSS') {
+                drawOverlord(n, now);
             } else {                                       // an alien: green, big black eyes, glowing when it aims
                 var aiming = aims.some(function (a) { return a.x === n.x && a.y === n.y && a.until > now; });
                 if (aiming) { g.fillStyle = 'rgba(255, 30, 30, ' + (0.3 + 0.3 * Math.sin(now / 50)) + ')'; g.beginPath(); g.arc(0, 0, 17, 0, Math.PI * 2); g.fill(); }
@@ -414,6 +461,142 @@
             }
             g.restore();
         });
+    }
+
+    // a ray gun: for blasters on the ground, and the one in your hand
+    function drawGun(x, y, dir, k) {
+        g.save(); g.translate(x, y); g.rotate({ N: -Math.PI / 2, S: Math.PI / 2, E: 0, W: Math.PI }[dir] || 0); g.scale(k, k);
+        g.fillStyle = '#455a64'; g.fillRect(-6, 1, 4, 7);                    // grip
+        g.fillStyle = '#cfd8dc'; g.fillRect(-8, -3, 12, 6);                  // body
+        g.fillStyle = '#90a4ae'; g.fillRect(4, -2, 6, 4);                    // barrel
+        g.fillStyle = '#ff1744'; g.fillRect(9, -2.5, 2.5, 5);                // muzzle
+        g.fillStyle = '#80deea'; g.fillRect(-5, -2, 2, 4); g.fillRect(-1, -2, 2, 4);   // coils
+        g.restore();
+    }
+
+    // the Overlord: a big purple alien in a crown, with its health over its head
+    function drawOverlord(n, now) {
+        var mad = aims.some(function (a) { return a.x === n.x && a.y === n.y && a.until > now; }) || slams.some(function (s) { return s.x === n.x && s.y === n.y && s.until > now; });
+        g.fillStyle = 'rgba(170, 0, 255, ' + (0.18 + 0.12 * Math.sin(now / 160)) + ')'; g.beginPath(); g.arc(0, 0, 25, 0, Math.PI * 2); g.fill();
+        if (mad) { g.fillStyle = 'rgba(255, 23, 68, ' + (0.3 + 0.3 * Math.sin(now / 45)) + ')'; g.beginPath(); g.arc(0, 0, 23, 0, Math.PI * 2); g.fill(); }
+        g.save(); g.scale(1.55, 1.55);
+        g.fillStyle = '#7b1fa2'; g.beginPath(); g.ellipse(0, -3, 11, 10, 0, 0, Math.PI * 2); g.fill();
+        g.fillRect(-7, 4, 14, 10);
+        g.fillStyle = '#ffca28'; g.beginPath(); g.moveTo(-8, -10); g.lineTo(-8, -17); g.lineTo(-4, -13); g.lineTo(0, -19); g.lineTo(4, -13); g.lineTo(8, -17); g.lineTo(8, -10); g.closePath(); g.fill();
+        g.fillStyle = mad ? '#ff1744' : '#ff5252'; g.beginPath(); g.ellipse(-4, -4, 3.5, 4.5, -0.4, 0, Math.PI * 2); g.ellipse(4, -4, 3.5, 4.5, 0.4, 0, Math.PI * 2); g.fill();
+        g.fillStyle = '#000'; g.fillRect(-4, 6, 8, 2);
+        g.restore();
+        // health
+        var w = 46, k = Math.max(0, n.hp / n.max);
+        g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(-w / 2 - 1, -40, w + 2, 8);
+        g.fillStyle = k > 0.5 ? '#76ff03' : k > 0.25 ? '#ffd600' : '#ff1744'; g.fillRect(-w / 2, -39, w * k, 6);
+        g.fillStyle = '#e1bee7'; g.font = 'bold 9px Arial, sans-serif'; g.textAlign = 'center'; g.fillText('OVERLORD ' + n.hp + '/' + n.max, 0, -43); g.textAlign = 'left';
+    }
+
+    // under the players: where the Overlord's slam is about to land
+    function drawSlams(now) {
+        slams = slams.filter(function (s) { return s.until > now; });
+        slams.forEach(function (s) {
+            var k = Math.min(1, (now - s.at) / Math.max(1, s.until - s.at));
+            for (var dy = -s.r; dy <= s.r; dy++)
+                for (var dx = -s.r; dx <= s.r; dx++) {
+                    if (Math.abs(dx) + Math.abs(dy) > s.r) continue;
+                    var tx = (s.x + dx) * TILE, ty = MAP_Y + (s.y + dy) * TILE;
+                    g.fillStyle = 'rgba(255, 23, 68, ' + (0.15 + 0.3 * k + 0.1 * Math.sin(now / 50)) + ')'; g.fillRect(tx, ty, TILE, TILE);
+                }
+            g.strokeStyle = 'rgba(255, 210, 0, 0.9)'; g.lineWidth = 3;
+            g.beginPath(); g.arc(s.x * TILE + 16, MAP_Y + s.y * TILE + 16, (s.r + 0.5) * TILE * (1 - k * 0.85), 0, Math.PI * 2); g.stroke();
+        });
+    }
+
+    // above the players: UFOs and their beams, shots, hits, the slam's shockwave, and who's being beamed up
+    function drawSkies(now) {
+        shots = shots.filter(function (s) { return s.until > now; });
+        shots.forEach(function (s) {
+            var v = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] }[s.dir], k = (s.until - now) / 260;
+            var x0 = s.x * TILE + 16 + v[0] * 12, y0 = MAP_Y + s.y * TILE + 16 + v[1] * 12, x1 = (s.x + v[0] * s.len) * TILE + 16, y1 = MAP_Y + (s.y + v[1] * s.len) * TILE + 16;
+            g.strokeStyle = 'rgba(255, 213, 79, ' + k + ')'; g.lineWidth = 7; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+            g.strokeStyle = 'rgba(255, 255, 255, ' + k + ')'; g.lineWidth = 2; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+        });
+        blasts = blasts.filter(function (b) { return b.until > now; });
+        blasts.forEach(function (b) {
+            var k = 1 - (b.until - now) / 600, cx = b.x * TILE + 16, cy = MAP_Y + b.y * TILE + 16;
+            g.fillStyle = 'rgba(255, 145, 0, ' + (1 - k) + ')'; g.beginPath(); g.arc(cx, cy, 6 + 18 * k, 0, Math.PI * 2); g.fill();
+            g.fillStyle = 'rgba(255, 255, 160, ' + (1 - k) + ')'; g.beginPath(); g.arc(cx, cy, 3 + 9 * k, 0, Math.PI * 2); g.fill();
+            for (var i = 0; i < 8; i++) { var a = i * Math.PI / 4; g.fillStyle = 'rgba(118, 255, 3, ' + (1 - k) + ')'; g.fillRect(cx + Math.cos(a) * 26 * k - 2, cy + Math.sin(a) * 26 * k - 2, 4, 4); }
+        });
+        booms = booms.filter(function (b) { return b.until > now; });
+        booms.forEach(function (b) {
+            var k = 1 - (b.until - now) / 700, cx = b.x * TILE + 16, cy = MAP_Y + b.y * TILE + 16;
+            g.strokeStyle = 'rgba(255, 255, 255, ' + (1 - k) + ')'; g.lineWidth = 6; g.beginPath(); g.arc(cx, cy, (b.r + 0.7) * TILE * k, 0, Math.PI * 2); g.stroke();
+            g.fillStyle = 'rgba(255, 80, 0, ' + 0.4 * (1 - k) + ')'; g.beginPath(); g.arc(cx, cy, (b.r + 0.5) * TILE * k, 0, Math.PI * 2); g.fill();
+        });
+        // UFOs, and the beam from one down to its victim
+        Object.keys(npcs).forEach(function (id) {
+            var n = npcs[id];
+            if (n.kind !== 'UFO') return;
+            var victim = null;
+            Object.keys(beams).forEach(function (pid) { if (beams[pid].ufo === id && players[pid]) victim = players[pid]; });
+            // beaming someone up it hangs well above them, so you can see them in the beam
+            var cx = n.dx * TILE + 16, cy = MAP_Y + n.dy * TILE + (victim ? -26 : 6) + Math.sin(now / 250 + n.id) * 3;
+            if (victim) {
+                var vx = victim.dx * TILE + 16, vy = MAP_Y + victim.dy * TILE + 30;
+                var grad = g.createLinearGradient(0, cy, 0, vy);
+                grad.addColorStop(0, 'rgba(178, 255, 89, 0.75)'); grad.addColorStop(1, 'rgba(178, 255, 89, 0.15)');
+                g.fillStyle = grad; g.beginPath(); g.moveTo(cx - 8, cy + 4); g.lineTo(cx + 8, cy + 4); g.lineTo(vx + 18, vy); g.lineTo(vx - 18, vy); g.closePath(); g.fill();
+                for (var i = 0; i < 6; i++) { var t = ((now / 600) + i / 6) % 1; g.fillStyle = 'rgba(255,255,255,' + (1 - t) + ')'; g.fillRect(vx - 12 + (i * 37) % 24, vy - t * (vy - cy), 2, 2); }
+            } else {
+                g.fillStyle = 'rgba(0, 0, 0, 0.3)'; g.beginPath(); g.ellipse(n.dx * TILE + 16, MAP_Y + n.dy * TILE + 26, 12, 4, 0, 0, Math.PI * 2); g.fill();   // its shadow
+            }
+            g.save(); g.translate(cx, cy); g.scale(1.25, 1.25); g.translate(-cx, -cy);
+            g.fillStyle = '#80deea'; g.beginPath(); g.ellipse(cx, cy - 4, 8, 7, 0, Math.PI, 0); g.fill();             // dome
+            g.fillStyle = '#90a4ae'; g.beginPath(); g.ellipse(cx, cy, 19, 6, 0, 0, Math.PI * 2); g.fill();          // saucer
+            g.fillStyle = '#546e7a'; g.beginPath(); g.ellipse(cx, cy + 2, 19, 3, 0, 0, Math.PI); g.fill();
+            for (var j = 0; j < 5; j++) { g.fillStyle = ['#ff1744', '#ffea00', '#00e676', '#2979ff', '#ff4081'][(j + Math.floor(now / 160)) % 5]; g.fillRect(cx - 14 + j * 7, cy - 1, 3, 3); }
+            g.restore();
+        });
+        // a bar over anyone being beamed up: how close they are to breaking free
+        Object.keys(beams).forEach(function (pid) {
+            var p = players[pid], b = beams[pid];
+            if (!p || pid === me) return;
+            var x = p.dx * TILE + 16, y = MAP_Y + p.dy * TILE - 14;
+            g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(x - 21, y - 4, 42, 7);
+            g.fillStyle = '#4fc3f7'; g.fillRect(x - 20, y - 3, 40 * Math.min(1, b.count / b.need), 5);
+        });
+        // your blaster, in your hand, pointing the way it will fire
+        var mine = players[me];
+        if (mine && myAmmo > 0 && aliveMap[me] && !beams[me]) {
+            var v = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] }[myFacing];
+            drawGun(mine.dx * TILE + 16 + v[0] * 14, MAP_Y + mine.dy * TILE + 18 + v[1] * 12, myFacing, 0.9);
+        }
+    }
+
+    // the bottom of the moon's map: your shots, and, caught in a beam, how to get out
+    function drawMoonHud(now) {
+        if (worldN !== 6 || !players[me]) return;
+        if (myAmmo > 0 && aliveMap[me] && !beams[me]) {
+            g.fillStyle = 'rgba(0,0,0,0.65)'; g.fillRect(6, CHAT_Y - 34, touch ? 250 : 220, 28);
+            drawGun(24, CHAT_Y - 20, 'E', 1);
+            g.fillStyle = '#ffd54f'; fitText('x' + myAmmo + (touch ? '   tap FIRE' : '   SPACE to fire'), 42, CHAT_Y - 14, touch ? 18 : 14, touch ? 205 : 175, 'bold');
+        }
+        var b = beams[me];
+        if (b) {
+            // in the half of the map you're not in, so you can watch the UFO and its beam
+            var left = Math.max(0, b.until - now), shake = Math.sin(now / 25) * 3;
+            var top = players[me].dy < mapH / 2 ? CHAT_Y - 132 : MAP_Y + 10, y0 = top - 200;
+            g.fillStyle = 'rgba(0, 20, 0, 0.78)'; g.fillRect(150, top, 500, 122);
+            g.strokeStyle = '#b2ff59'; g.lineWidth = 3; g.strokeRect(150, top, 500, 122);
+            g.textAlign = 'center'; g.fillStyle = '#b2ff59';
+            fitText('A UFO HAS YOU!', 400 + shake, y0 + 232, touch ? 32 : 28, 470, 'bold');
+            g.fillStyle = 'white';
+            fitText(touch ? 'Tap ESCAPE as fast as you can!' : 'Mash SPACE as fast as you can!', 400, y0 + 258, touch ? 21 : 17, 470);
+            g.fillStyle = '#222'; g.fillRect(180, y0 + 270, 440, 22);
+            g.fillStyle = '#4fc3f7'; g.fillRect(180, y0 + 270, 440 * Math.min(1, b.count / b.need), 22);
+            g.fillStyle = 'white'; fitText(b.count + ' / ' + b.need, 400, y0 + 287, 16, 200, 'bold');
+            g.fillStyle = '#ff5252'; g.fillRect(180, y0 + 300, 440 * left / 10000, 7);
+            g.fillStyle = '#ffcdd2'; fitText((left / 1000).toFixed(1) + 's', 400, y0 + 318, 13, 200);
+            g.textAlign = 'left';
+        }
     }
 
     // an alien taking aim: a dashed red line down its row or column, then the beam
@@ -719,6 +902,7 @@
                     g.fillStyle = 'rgba(30, 0, 0, ' + (0.25 + 0.35 * k) + ')'; g.beginPath(); g.ellipse(tx + 16, ty + 18, 4 + 9 * k, 2 + 5 * k, 0, 0, Math.PI * 2); g.fill();
                 });
             });
+            drawSlams(now);
             drawLasers(now);
             drawNpcs(dt, now);
         }
@@ -740,6 +924,7 @@
             g.globalAlpha = 1;
         });
         g.textAlign = 'left';
+        if (map) { drawSkies(now); drawMoonHud(now); }
 
         // you fell in
         if (diedAt && now - diedAt < 2200 && !(over && lava.phase === 'OVER')) {
@@ -921,6 +1106,13 @@
             if (screen === 1 || screen === 4) drawLogin(); else if (screen === 3) {
                 g.fillStyle = 'cyan';
                 g.fillText('LOADING! Please wait...', 100, 250);
+                if (Date.now() - loadingSince > 10000) {
+                    // no answer in 10 seconds: never leave someone on this screen. Start a fresh connection.
+                    queuedLogin = null;
+                    rejectReason = "The server didn't answer. Try again.";
+                    mainMenu();
+                    if (ws) ws.close();
+                }
             } else if (!connected) {
                 g.fillStyle = 'gray';
                 g.fillText('Connecting to server...', 50, 50);
@@ -942,18 +1134,20 @@
     function click(id) {
         if (id === LOGIN) { rejectReason = ''; enterLoginCredentials(false); }
         else if (id === LOGIN_ENTER) {
-            if (buildText[0].length > 0 && buildText[1].length > 0 && serverID >= 0) {
-                send('LOGIN', buildText[0] + ';;' + buildText[1]);
-                loading();
-            }
+            if (buildText[0].length > 0 && buildText[1].length > 0) login('LOGIN', buildText[0] + ';;' + buildText[1]);
         } else if (id === LOGIN_CANCEL) { rejectReason = ''; mainMenu(); }
         else if (id === GUEST) {
-            if (serverID >= 0) { rejectReason = ''; send('GUEST', ''); loading(); }
+            login('GUEST', '');
         }
         else if (id === LOGOUT) {
             // the server has no "log out" packet: disconnect, and a new connection shows the login screen again
+            // The old connection is finished from here on: forget its id so nothing else is sent on it, and close it
+            // ourselves so the new one starts right away instead of after the server gets round to closing it.
             rejectReason = '';
             send('DCONNECT', '' + serverID);
+            serverID = -1; queuedLogin = null; loggingOut = true;
+            var old = ws;
+            setTimeout(function () { if (ws === old && old) old.close(); }, 300);
             mainMenu();
         }
     }
@@ -1044,7 +1238,27 @@
 
     function step(dir) {
         lastStep = Date.now();
+        myFacing = dir;          // the server aims your blaster the way you last walked
         send('MOVE', dir);
+    }
+
+    // SPACE, or the FIRE button: fire your blaster, or, caught in a UFO's beam, one press toward breaking free
+    function action(repeat) {
+        if (screen !== 'game' || typing) return;
+        if (beams[me]) { if (!repeat) send('MASH', ''); }
+        else if (myAmmo > 0 && aliveMap[me]) send('FIRE', '');
+    }
+
+    // the FIRE button only shows on the moon, when you have something to press it for
+    var fireState = '';
+    function fireButtons() {
+        var st = beams[me] ? 'escape' : myAmmo > 0 && worldN === 6 ? 'fire' : '';
+        if (st === fireState) return;
+        fireState = st;
+        document.body.classList.toggle('can-fire', st !== '');
+        document.body.classList.toggle('escaping', st === 'escape');
+        var b = document.getElementById('fireBtn');
+        if (b) b.textContent = st === 'escape' ? 'ESCAPE!' : 'FIRE';
     }
 
     function sendChat() {
@@ -1070,6 +1284,7 @@
                 return;
             }
             if (key === 'Enter') { startChat(); e.preventDefault(); return; }
+            if (key === ' ') { action(e.repeat); e.preventDefault(); return; }
             if (key === 'Escape' && mode !== 'MENU') { send('MODE', 'MENU'); e.preventDefault(); return; }
             if (lava.phase === 'PICK' && /^[1-6]$/.test(key)) { send('PICK', key); e.preventDefault(); return; }
             if (mode === 'MULTI' && (lava.phase === 'WAIT' || lava.phase === 'LOBBY') && roster[me] && roster[me] !== 'S' && /^[1-6]$/.test(key)) { vote(parseInt(key, 10)); e.preventDefault(); return; }
@@ -1114,6 +1329,12 @@
     dpad.addEventListener('mousedown', function (e) { padSet(padDir(e.clientX, e.clientY)); });     // a mouse on a touch laptop
     window.addEventListener('mouseup', function () { if (dpad.querySelector('.on')) padSet(null); });
     dpad.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+    // every tap counts (touchstart, not click: a click waits for the finger to lift, and drops fast double taps)
+    var fireBtn = document.getElementById('fireBtn');
+    fireBtn.addEventListener('touchstart', function (e) { e.preventDefault(); action(false); }, { passive: false });
+    fireBtn.addEventListener('mousedown', function (e) { e.preventDefault(); action(false); });
+    fireBtn.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 
     document.getElementById('chatBtn').addEventListener('click', function () {
         if (screen !== 'game') return;

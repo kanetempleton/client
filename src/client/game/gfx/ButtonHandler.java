@@ -82,14 +82,11 @@ public class ButtonHandler {
             case LOGIN_ENTER: //issue login request
                 String usr = Main.gameClient.state.buildText[0];
                 String pas = Main.gameClient.state.buildText[1];
-                if (usr.length()>0&&pas.length()>0) {
-                    Main.serverClient.outputHandler.sendMessage(Packet.LOGIN, usr+";;"+pas);
-                    ((Login)Main.gameClient.state).loading();
-                }
+                if (usr.length()>0&&pas.length()>0)
+                    ((Login)Main.gameClient.state).login(Packet.LOGIN, usr+";;"+pas);
                 break;
             case GUEST: //play without an account (2026)
-                Main.serverClient.outputHandler.sendMessage(Packet.GUEST, "");
-                ((Login)Main.gameClient.state).loading();
+                ((Login)Main.gameClient.state).login(Packet.GUEST, "");
                 break;
             case LOGIN_CANCEL: //return to main screen
                 ((Login)Main.gameClient.state).returnToMain();
