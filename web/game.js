@@ -449,7 +449,7 @@
                 // drawn above the players (drawSkies)
             } else if (n.kind === 'BOSS') {
                 drawOverlord(n, now);
-            } else {                                       // an alien: green, big black eyes, glowing when it aims
+            } else if (n.kind === 'ALIEN') {               // an alien: green, big black eyes, glowing when it aims
                 var aiming = aims.some(function (a) { return a.x === n.x && a.y === n.y && a.until > now; });
                 if (aiming) { g.fillStyle = 'rgba(255, 30, 30, ' + (0.3 + 0.3 * Math.sin(now / 50)) + ')'; g.beginPath(); g.arc(0, 0, 17, 0, Math.PI * 2); g.fill(); }
                 g.strokeStyle = '#76ff03'; g.lineWidth = 2; g.beginPath(); g.moveTo(-5, -10); g.lineTo(-9, -16); g.moveTo(5, -10); g.lineTo(9, -16); g.stroke();

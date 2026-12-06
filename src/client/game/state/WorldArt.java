@@ -266,7 +266,7 @@ public class WorldArt {
                 // drawn above the players (skies)
             } else if (n.kind.equals("BOSS")) {
                 overlord(g, n, now);
-            } else {                                          // an alien: green, big black eyes; it glows red when it aims
+            } else if (n.kind.equals("ALIEN")) {              // an alien: green, big black eyes; it glows red when it aims
                 if (World.effectAt("AIM", n.x, n.y) != null) { g.setColor(c(0xff1e1e, 0.3 + 0.3 * Math.sin(now / 50.0))); g.fillOval(-17, -17, 34, 34); }
                 g.setColor(c(0x76ff03)); g.setStroke(new BasicStroke(2)); g.drawLine(-5, -10, -9, -16); g.drawLine(5, -10, 9, -16); g.setStroke(new BasicStroke(1));
                 g.setColor(c(0xff1744)); g.fillOval(-11, -18, 4, 4); g.fillOval(7, -18, 4, 4);
