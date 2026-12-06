@@ -225,7 +225,7 @@ public class WorldArt {
 
     // ------------------------------------------------------------ creatures
 
-    static double speed(String kind) { return kind.equals("CAR") ? 4.2 : kind.equals("SNAKE") ? 2.8 : kind.equals("UFO") ? 2.8 : kind.equals("BOSS") ? 2.6 : 1.8; }
+    static double speed(String kind) { return kind.equals("CAR") ? 4.2 : kind.equals("SNAKE") ? 2.8 : kind.equals("UFO") ? 2.8 : kind.equals("BOSS") ? 2.6 : kind.equals("MUGGER") ? 3.2 : 1.8; }
 
     static void npcs(Graphics2D g, double dt, long now) {
         for (World.Npc n : World.npcs()) {
@@ -275,6 +275,23 @@ public class WorldArt {
                 g.fill(AffineTransform.getRotateInstance(-0.4, -4, -4).createTransformedShape(new Ellipse2D.Double(-7.5, -9, 7, 10)));
                 g.fill(AffineTransform.getRotateInstance(0.4, 4, -4).createTransformedShape(new Ellipse2D.Double(0.5, -9, 7, 10)));
                 g.setColor(c(0x9e9e9e)); g.fillRect(6, 6, 9, 3);
+                if (n.max > 1 && n.hp < n.max) {              // hurt: how many more shots it takes
+                    g.setColor(new Color(0, 0, 0, 180)); g.fillRect(-12, -24, 24, 5);
+                    g.setColor(c(0x76ff03)); g.fillRect(-11, -23, (int) Math.round(22.0 * n.hp / n.max), 3);
+                }
+            } else if (n.kind.equals("MUGGER")) {             // a mugger: dark hoodie, a knife out the way he's going
+                int flip = "W".equals(n.dir) ? -1 : 1;
+                double bob = Math.sin(now / 90.0 + n.id) * 1.2;
+                g.setColor(new Color(0, 0, 0, 77)); g.fill(new Ellipse2D.Double(-9, 10, 18, 6));
+                g.setColor(c(0x1c1c22)); g.fill(new java.awt.geom.Rectangle2D.Double(-4, 6 + bob, 3, 8)); g.fill(new java.awt.geom.Rectangle2D.Double(1, 6 - bob, 3, 8));
+                g.setColor(c(0x37373f)); g.fillRect(-7, -4, 14, 12); g.fillOval(-7, -15, 14, 14);
+                g.setColor(c(0xd7a77e)); g.fillRect(-3 + flip, -9, 6, 5);
+                g.setColor(c(0x111111)); g.fillRect(-1 + flip * 2, -8, 2, 2); g.fillRect(2 + flip * 2, -8, 2, 2); g.fillRect(-3 + flip, -5, 6, 2);
+                AffineTransform hand = g.getTransform();
+                g.scale(flip, 1);
+                g.setColor(c(0x5d4037)); g.fillRect(6, 0, 4, 3);
+                g.setColor(c(0xe0e0e0)); g.fillPolygon(new int[]{10, 17, 10}, new int[]{0, 1, 3}, 3);
+                g.setTransform(hand);
             }
             g.setTransform(saved);
         }
@@ -425,6 +442,26 @@ public class WorldArt {
         }
     }
 
+    /** the desert: how much water you have left; low, it flashes */
+    static void waterHud(Graphics2D g, long now) {
+        String ph = World.phase();
+        if (World.worldN() != 3 || World.myPlayer() == null || !World.isAlive(World.me())
+                || !(ph.equals("READY") || ph.equals("BUBBLE") || ph.equals("CALM") || ph.equals("LAVA")))
+            return;
+        int water = World.water(), x = 6, y = Game.CHAT_Y - 34, w = 220;
+        boolean low = water < 30;
+        g.setColor(new Color(0, 0, 0, 166)); g.fillRect(x, y, w, 28);
+        g.setColor(c(0x4fc3f7));
+        Path2D drop = new Path2D.Double();
+        drop.moveTo(x + 18, y + 5); drop.quadTo(x + 27, y + 17, x + 18, y + 23); drop.quadTo(x + 9, y + 17, x + 18, y + 5);
+        g.fill(drop);
+        g.setColor(c(0x222222)); g.fillRect(x + 34, y + 8, w - 44, 12);
+        g.setColor(low ? ((now / 250) % 2 == 1 ? c(0xff5252) : c(0xffab40)) : c(0x29b6f6));
+        g.fillRect(x + 34, y + 8, (int) ((w - 44) * Math.max(0, water) / 100.0), 12);
+        g.setColor(Color.white);
+        centeredIn(g, low ? "THIRSTY! FIND WATER" : "WATER " + water, x + 34 + (w - 44) / 2, y + 18, new Font(Font.DIALOG, Font.BOLD, 11), w - 50);
+    }
+
     /** the bottom of the moon's map: your shots; caught in a beam, how to get out */
     static void moonHud(Graphics2D g, long now) {
         World.Player mine = World.myPlayer();
@@ -498,6 +535,11 @@ public class WorldArt {
                 g.setColor(sel ? c(0xffd27a) : c(0x555555)); g.setStroke(new BasicStroke(sel ? 3 : 1.5f)); g.drawRect(cx, cy, cw, ch); g.setStroke(new BasicStroke(1));
                 g.setColor(Color.white); centeredIn(g, (i + 1) + ". " + World.WORLD_NAMES[i], cx + cw / 2, cy + ch - 26, new Font(Font.DIALOG, Font.BOLD, 18), cw - 10);
                 g.setColor(c(0xcfcfcf)); centeredIn(g, World.WORLD_BLURBS[i], cx + cw / 2, cy + ch - 8, new Font(Font.DIALOG, Font.PLAIN, 13), cw - 10);
+                String rt = World.recordText(i + 1, false);       // the world record, and who holds it
+                if (!rt.isEmpty()) {
+                    g.setColor(new Color(0, 0, 0, 178)); g.fillRect(cx + 4, cy + 4, cw - 8, 20);
+                    g.setColor(c(0xffd27a)); centeredIn(g, rt, cx + cw / 2, cy + 18, new Font(Font.DIALOG, Font.BOLD, 13), cw - 14);
+                }
             }
         }
     }

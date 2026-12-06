@@ -83,7 +83,9 @@ web/                       the browser port: index.html, game.js, buttons/
   ghosts, and the results, with a congratulations banner and confetti when you set the world record.
 - **Six worlds** (`game/state/WorldArt.java`): snow and ice, sand, cacti and snake burrows, ash, lava rivers and
   volcanoes (eruption lava crusts over, then hardens into stone), a city with buildings, two-lane one-way roads
-  and cars, and the moon with craters, the Earth in the sky, aliens, UFOs and the Overlord.
+  and cars and muggers, and the moon with craters, the Earth in the sky, aliens (with health bars once they're
+  hit), UFOs and the Overlord. In the desert a water meter at the bottom left shows how thirsty you are, and
+  flashes when you need to drink. The world picker and the voting cards show each world's record and who holds it.
   Volcanoes shake and smoke before they erupt, burrows rattle before a snake comes out, and an alien's aim shows
   as a dashed red line before its laser fires. On the moon, Space fires a blaster you've picked up (a FIRE button on
   a phone), and when a UFO's beam has you, the same key (or an ESCAPE button) is what you mash to break free. Playing alone, you pick the world from a screen of six cards

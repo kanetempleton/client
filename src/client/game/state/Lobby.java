@@ -178,6 +178,11 @@ public class Lobby {
             WorldArt.centeredIn(g, n + ". " + World.WORLD_NAMES[n - 1], cx + cw / 2, cy + ch / 2 - 2, new Font(Font.DIALOG, Font.BOLD, 14), cw - 8);
             g.setColor(count[n] > 0 ? (lead ? new Color(0xffd27a) : new Color(0xcfcfcf)) : new Color(0x8a8a8a));
             WorldArt.centeredIn(g, count[n] > 0 ? count[n] + (count[n] == 1 ? " vote" : " votes") : "no votes", cx + cw / 2, cy + ch / 2 + 15, new Font(Font.DIALOG, Font.PLAIN, 12), cw - 8);
+            String rt = World.recordText(n, true);            // the multiplayer record, and who holds it
+            if (!rt.isEmpty()) {
+                g.setColor(new Color(0xffd27a));
+                WorldArt.centeredIn(g, rt, cx + cw / 2, cy + ch - 5, new Font(Font.DIALOG, Font.PLAIN, 10), cw - 6);
+            }
             if (canVote)
                 synchronized (hits) { hits.add(new Hit(cx, cy, cw, ch, Packet.PICK, "" + (mineHere ? 0 : n))); }
         }

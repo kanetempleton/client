@@ -177,6 +177,14 @@
         } else if (type === 'AMMO') {
             myAmmo = parseInt(w[0], 10) || 0;
             fireButtons();
+        } else if (type === 'WATER') {
+            myWater = parseInt(w[0], 10) || 0;
+        } else if (type === 'RECORDS') {        // "<world>,<solo>,<holder>,<multi>,<holders>;..."
+            records = {};
+            w[0].split(';').forEach(function (e) {
+                var f = e.split(',');
+                records[f[0]] = { solo: parseInt(f[1], 10) || 0, holder: f[2], multi: parseInt(f[3], 10) || 0, holders: (f[4] || '-').split('/').join(' & ') };
+            });
         } else if (type === 'WORLD' || type === 'NPC' || type === 'FX' || type === 'HOT') {
             hazardPacket(type, w);
         } else if (type === 'DCONNECT') {
@@ -210,9 +218,9 @@
     var WORLDS = [
         { name: 'Meadow', blurb: 'Just the floor.', sky: '#2f7d32' },
         { name: 'Winter', blurb: 'Ice: you slide.', sky: '#e8eef5' },
-        { name: 'Desert', blurb: 'Snakes bite.', sky: '#e2c27d' },
+        { name: 'Desert', blurb: 'Snakes. Thirst: drink!', sky: '#e2c27d' },
         { name: 'Volcano', blurb: 'Eruptions, lava rivers.', sky: '#3b3330' },
-        { name: 'City', blurb: 'Cars shove you.', sky: '#9e9e9e' },
+        { name: 'City', blurb: 'Cars, muggers.', sky: '#9e9e9e' },
         { name: 'Moon', blurb: 'Slow. Aliens, UFOs, blasters.', sky: '#8d8d8d' }
     ];
     var worldN = 1, stepMs = 110;
@@ -228,21 +236,24 @@
     var deathCause = '';
     var CAR_COLORS = ['#e53935', '#1e88e5', '#fdd835', '#43a047', '#fb8c00', '#8e24aa', '#ffffff', '#00acc1'];
     var CAUSES = { CAR: 'CRUSHED BY A CAR', LAVA: 'YOU FELL IN THE LAVA', RIVER: 'YOU FELL IN THE LAVA', ERUPTION: 'CAUGHT IN THE ERUPTION', SNAKE: 'BITTEN BY A SNAKE', ALIEN: 'SLICED BY AN ALIEN', LASER: 'ZAPPED BY A LASER',
-                   CRATER: 'YOU FELL INTO A CRATER', UFO: 'ABDUCTED BY A UFO', BOSS: 'TORN APART BY THE OVERLORD', SLAM: 'FLATTENED BY THE OVERLORD' };
+                   CRATER: 'YOU FELL INTO A CRATER', UFO: 'ABDUCTED BY A UFO', BOSS: 'TORN APART BY THE OVERLORD', SLAM: 'FLATTENED BY THE OVERLORD',
+                   THIRST: 'YOU DIED OF THIRST', MUGGER: 'STABBED BY A MUGGER' };
+    var myWater = 100;                      // the desert: 0 to 100
+    var records = {};                       // world number -> {solo, holder, multi, holders}
 
     function hazardPacket(type, w) {
         var now = Date.now();
         if (type === 'WORLD') {
             worldN = parseInt(w[0], 10) || 1; stepMs = parseInt(w[2], 10) || 110;
             npcs = {}; rumbles = []; rattles = []; aims = []; zaps = []; hotSet = {}; stoneSet = {}; hotSince = {};
-            beams = {}; shots = []; blasts = []; slams = []; booms = [];
+            beams = {}; shots = []; blasts = []; slams = []; booms = []; myWater = 100;
         } else if (type === 'NPC') {
             if (w[1] === 'GONE') { delete npcs[w[0]]; return; }
             var x = parseInt(w[2], 10), y = parseInt(w[3], 10), n = npcs[w[0]];
             if (!n) n = npcs[w[0]] = { kind: w[1], dx: x, dy: y, id: parseInt(w[0], 10) };
             n.x = x; n.y = y; n.dir = w[4];
             if (n.kind === 'BLASTER') n.shots = parseInt(w[5], 10) || 0;
-            if (n.kind === 'BOSS') { n.hp = parseInt(w[5], 10) || 0; n.max = parseInt(w[6], 10) || 1; }
+            if (n.kind === 'BOSS' || n.kind === 'ALIEN') { n.hp = parseInt(w[5], 10) || 0; n.max = parseInt(w[6], 10) || 1; }
         } else if (type === 'FX') {
             var fx = { x: parseInt(w[1], 10), y: parseInt(w[2], 10), at: now };
             if (w[0] === 'RUMBLE') {
@@ -414,7 +425,7 @@
         g.fillStyle = '#43a047'; g.beginPath(); g.arc(366, 26, 6, 0, Math.PI * 2); g.fill(); g.beginPath(); g.arc(378, 35, 4, 0, Math.PI * 2); g.fill();
     }
 
-    function npcSpeed(kind) { return kind === 'CAR' ? 4.2 : kind === 'SNAKE' ? 2.8 : kind === 'UFO' ? 2.8 : kind === 'BOSS' ? 2.6 : 1.8; }
+    function npcSpeed(kind) { return kind === 'CAR' ? 4.2 : kind === 'SNAKE' ? 2.8 : kind === 'UFO' ? 2.8 : kind === 'BOSS' ? 2.6 : kind === 'MUGGER' ? 3.2 : 1.8; }
 
     function drawNpcs(dt, now) {
         Object.keys(npcs).forEach(function (id) {
@@ -458,6 +469,23 @@
                 g.fillRect(-6, 4, 12, 9);
                 g.fillStyle = '#000'; g.beginPath(); g.ellipse(-4, -4, 3.5, 5, -0.4, 0, Math.PI * 2); g.ellipse(4, -4, 3.5, 5, 0.4, 0, Math.PI * 2); g.fill();
                 g.fillStyle = '#9e9e9e'; g.fillRect(6, 6, 9, 3);   // the blaster
+                if (n.max > 1 && n.hp < n.max) {            // hurt: how many more shots it takes
+                    g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(-12, -24, 24, 5);
+                    g.fillStyle = '#76ff03'; g.fillRect(-11, -23, 22 * n.hp / n.max, 3);
+                }
+            } else if (n.kind === 'MUGGER') {              // a mugger: dark hoodie, a knife out the way he's going
+                var flip = n.dir === 'W' ? -1 : 1, bob = Math.sin(now / 90 + n.id) * 1.2;
+                g.fillStyle = 'rgba(0,0,0,0.3)'; g.beginPath(); g.ellipse(0, 13, 9, 3, 0, 0, Math.PI * 2); g.fill();
+                g.fillStyle = '#1c1c22'; g.fillRect(-4, 6 + bob, 3, 8); g.fillRect(1, 6 - bob, 3, 8);          // legs
+                g.fillStyle = '#37373f'; g.fillRect(-7, -4, 14, 12);                                          // hoodie
+                g.beginPath(); g.arc(0, -8, 7, 0, Math.PI * 2); g.fill();                                       // hood
+                g.fillStyle = '#d7a77e'; g.fillRect(-3 + flip, -9, 6, 5);                                     // face in the hood
+                g.fillStyle = '#111'; g.fillRect(-1 + flip * 2, -8, 1.5, 1.5); g.fillRect(1.5 + flip * 2, -8, 1.5, 1.5);
+                g.fillStyle = '#111'; g.fillRect(-3 + flip, -5, 6, 2);                                         // a mask over the mouth
+                g.save(); g.scale(flip, 1);
+                g.fillStyle = '#5d4037'; g.fillRect(6, 0, 4, 3);                                               // the knife's handle, in his hand
+                g.fillStyle = '#e0e0e0'; g.beginPath(); g.moveTo(10, 0); g.lineTo(17, 1.5); g.lineTo(10, 3); g.fill();
+                g.restore();
             }
             g.restore();
         });
@@ -575,6 +603,29 @@
         }
     }
 
+    // the desert: how much water you have left. Low, it flashes.
+    function drawWaterHud(now) {
+        if (worldN !== 3 || !players[me] || !aliveMap[me] || !lava.round || ['READY', 'BUBBLE', 'CALM', 'LAVA'].indexOf(lava.phase) < 0) return;
+        var low = myWater < 30, x = 6, y = CHAT_Y - 34, w = touch ? 250 : 220;
+        g.fillStyle = 'rgba(0,0,0,0.65)'; g.fillRect(x, y, w, 28);
+        g.fillStyle = '#4fc3f7'; g.beginPath(); g.moveTo(x + 18, y + 5); g.quadraticCurveTo(x + 27, y + 17, x + 18, y + 23); g.quadraticCurveTo(x + 9, y + 17, x + 18, y + 5); g.fill();   // a drop
+        g.fillStyle = '#222'; g.fillRect(x + 34, y + 8, w - 44, 12);
+        g.fillStyle = low ? (Math.floor(now / 250) % 2 ? '#ff5252' : '#ffab40') : '#29b6f6';
+        g.fillRect(x + 34, y + 8, (w - 44) * Math.max(0, myWater) / 100, 12);
+        g.fillStyle = 'white'; g.textAlign = 'center';
+        fitText(low ? 'THIRSTY! FIND WATER' : 'WATER ' + myWater, x + 34 + (w - 44) / 2, y + 18, 11, w - 50, 'bold');
+        g.textAlign = 'left';
+    }
+
+    // a world's record and who holds it, for the world cards: solo or multiplayer
+    function recordText(n, multi) {
+        var r = records[n];
+        if (!r) return '';
+        var rounds = multi ? r.multi : r.solo, who = multi ? r.holders : r.holder;
+        if (!rounds || who === '-') return 'No record yet';
+        return 'Record: ' + rounds + ' by ' + who;
+    }
+
     // the bottom of the moon's map: your shots, and, caught in a beam, how to get out
     function drawMoonHud(now) {
         if (worldN !== 6 || !players[me]) return;
@@ -642,6 +693,11 @@
             g.strokeStyle = sel ? '#ffd27a' : '#555'; g.lineWidth = sel ? 3 : 1.5; g.strokeRect(cx, cy, cw, ch);
             g.fillStyle = 'white'; fitText((i + 1) + '. ' + WORLDS[i].name, cx + cw / 2, cy + ch - 26, touch ? 22 : 18, cw - 10, 'bold');
             g.fillStyle = '#cfcfcf'; fitText(WORLDS[i].blurb, cx + cw / 2, cy + ch - 8, touch ? 16 : 13, cw - 10);
+            var rt = recordText(i + 1, false);           // the world record, and who holds it
+            if (rt) {
+                g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(cx + 4, cy + 4, cw - 8, touch ? 24 : 20);
+                g.fillStyle = '#ffd27a'; fitText(rt, cx + cw / 2, cy + (touch ? 21 : 18), touch ? 15 : 13, cw - 14, 'bold');
+            }
         }
         g.textAlign = 'left';
     }
@@ -798,6 +854,8 @@
             fitText((touch ? '' : n + '. ') + WORLDS[n - 1].name, cx + cw / 2, cy + ch / 2 - 2, touch ? 17 : 14, cw - 8, 'bold');
             g.fillStyle = count[n] ? (lead ? '#ffd27a' : '#cfcfcf') : '#8a8a8a';
             fitText(count[n] ? count[n] + (count[n] === 1 ? ' vote' : ' votes') : 'no votes', cx + cw / 2, cy + ch / 2 + (touch ? 17 : 15), touch ? 15 : 12, cw - 8);
+            var rt = recordText(n, true);                  // the multiplayer record, and who holds it
+            if (rt) { g.fillStyle = '#ffd27a'; fitText(rt, cx + cw / 2, cy + ch - 5, touch ? 12 : 10, cw - 6); }
             g.textAlign = 'left';
             if (canVote) (function (k) { hit(cx, cy, cw, ch, function () { vote(k); }); })(n);
         }
@@ -928,7 +986,7 @@
             g.globalAlpha = 1;
         });
         g.textAlign = 'left';
-        if (map) { drawSkies(now); drawMoonHud(now); }
+        if (map) { drawSkies(now); drawMoonHud(now); drawWaterHud(now); }
 
         // you fell in
         if (diedAt && now - diedAt < 2200 && !(over && lava.phase === 'OVER')) {

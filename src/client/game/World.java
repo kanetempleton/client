@@ -50,7 +50,7 @@ public class World {
 
     // the six worlds and what lives in them (the server's Worlds.java and Hazards.java)
     public static final String[] WORLD_NAMES = {"Meadow", "Winter", "Desert", "Volcano", "City", "Moon"};
-    public static final String[] WORLD_BLURBS = {"Just the floor.", "Ice: you slide.", "Snakes bite.", "Eruptions, lava rivers.", "Cars shove you.", "Slow. Aliens."};
+    public static final String[] WORLD_BLURBS = {"Just the floor.", "Ice: you slide.", "Snakes. Thirst: drink!", "Eruptions, lava rivers.", "Cars, muggers.", "Slow. Aliens, UFOs, blasters."};
     private static int worldN = 1;
     private static long stepMs = 110;
 
@@ -60,7 +60,7 @@ public class World {
         public String kind, dir;
         public int x, y;
         public double dx, dy;
-        public int shots, hp, max = 1;   // a blaster's shots; the Overlord's health
+        public int shots, hp, max = 1;   // a blaster's shots; an alien's or the Overlord's health
 
         Npc(int id, String kind, int x, int y) {
             this.id = id;
@@ -161,6 +161,7 @@ public class World {
     public static synchronized void setWorld(int n, long step) {
         worldN = n;
         stepMs = step;
+        water = 100;
         npcs.clear();
         effects.clear();
         beams.clear();
@@ -191,7 +192,7 @@ public class World {
         try {
             if (n.kind.equals("BLASTER") && m.length > 5)
                 n.shots = Integer.parseInt(m[5]);
-            if (n.kind.equals("BOSS") && m.length > 6) {
+            if ((n.kind.equals("BOSS") || n.kind.equals("ALIEN")) && m.length > 6) {
                 n.hp = Integer.parseInt(m[5]);
                 n.max = Math.max(1, Integer.parseInt(m[6]));
             }
@@ -206,6 +207,36 @@ public class World {
     private static String facing = "S";   // the way you last walked: the server aims your blaster that way
 
     public static synchronized void setAmmo(int n) { ammo = n; }
+
+    // ------------------------------------------------------------ the desert's thirst, and the records (2026-12)
+
+    private static int water = 100;
+    private static final HashMap<Integer, String[]> records = new HashMap<>();   // world -> {solo, holder, multi, holders}
+
+    public static synchronized void setWater(int n) { water = n; }
+    public static synchronized int water() { return water; }
+
+    /** "<world>,<solo>,<holder>,<multi>,<holders>;..." */
+    public static synchronized void setRecords(String line) {
+        records.clear();
+        for (String e : line.split(";")) {
+            String[] f = e.split(",");
+            if (f.length >= 5)
+                try { records.put(Integer.parseInt(f[0]), new String[]{f[1], f[2], f[3], f[4].replace("/", " & ")}); }
+                catch (NumberFormatException ex) { /* skip it */ }
+        }
+    }
+
+    /** "Record: 12 by Kane" for a world card, solo or multiplayer; "" if the server hasn't said */
+    public static synchronized String recordText(int world, boolean multi) {
+        String[] r = records.get(world);
+        if (r == null)
+            return "";
+        String rounds = multi ? r[2] : r[0], who = multi ? r[3] : r[1];
+        if (rounds.equals("0") || who.equals("-"))
+            return "No record yet";
+        return "Record: " + rounds + " by " + who;
+    }
     public static synchronized int ammo() { return ammo; }
     public static synchronized void setFacing(String d) { facing = d; }
     public static synchronized String facing() { return facing; }

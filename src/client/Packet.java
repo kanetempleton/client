@@ -44,6 +44,8 @@ public class Packet {
     public static final String FIRE = "FIRE";       // the moon: fire your blaster
     public static final String MASH = "MASH";       // the moon: one press toward escaping a UFO's beam
     public static final String AMMO = "AMMO";       // the moon: your blaster's shots
+    public static final String WATER = "WATER";     // the desert: how much water you have left, 0 to 100
+    public static final String RECORDS = "RECORDS"; // every world's records and who holds them
     
     private String packetType,packetData;
     private int packetID;

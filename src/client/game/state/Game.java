@@ -140,6 +140,7 @@ public class Game extends ClientState {
         if (World.hasMap()) {
             WorldArt.skies(g2, now);   // the moon: UFOs and their beams, shots, your blaster
             WorldArt.moonHud(g2, now);
+            WorldArt.waterHud(g2, now);
         }
 
         // you fell in
@@ -197,6 +198,8 @@ public class Game extends ClientState {
             case "UFO": return "ABDUCTED BY A UFO";
             case "BOSS": return "TORN APART BY THE OVERLORD";
             case "SLAM": return "FLATTENED BY THE OVERLORD";
+            case "THIRST": return "YOU DIED OF THIRST";
+            case "MUGGER": return "STABBED BY A MUGGER";
             default: return "YOU FELL IN THE LAVA";
         }
     }

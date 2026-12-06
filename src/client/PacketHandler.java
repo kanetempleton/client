@@ -84,6 +84,12 @@ public class PacketHandler {
         else if (type.equals(Packet.AMMO)) {          // "<shots>": your blaster (the moon)
             World.setAmmo(Integer.parseInt(data.trim()));
         }
+        else if (type.equals(Packet.WATER)) {         // "<0-100>": your water (the desert)
+            World.setWater(Integer.parseInt(data.trim()));
+        }
+        else if (type.equals(Packet.RECORDS)) {       // "<world>,<solo>,<holder>,<multi>,<holders>;..."
+            World.setRecords(data.trim());
+        }
         else if (type.equals(Packet.MODE)) {          // "MENU <in lobby> <game on>", "SOLO" or "MULTI"
             World.setMode(data.trim().split(" "));
         }
