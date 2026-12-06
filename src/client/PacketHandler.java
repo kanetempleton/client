@@ -65,7 +65,7 @@ public class PacketHandler {
             String[] m = data.split(" ");
             World.setAlive(Integer.parseInt(m[0]), m[1].equals("1"), m.length > 2 ? m[2] : null);
         }
-        else if (type.equals(Packet.WORLD)) {         // "<1-6> <name> <step ms>"
+        else if (type.equals(Packet.WORLD)) {         // "<1-8> <name> <step ms>"
             String[] m = data.split(" ");
             World.setWorld(Integer.parseInt(m[0]), Long.parseLong(m[2]));
         }
@@ -90,13 +90,16 @@ public class PacketHandler {
         else if (type.equals(Packet.RECORDS)) {       // "<world>,<solo>,<holder>,<multi>,<holders>;..."
             World.setRecords(data.trim());
         }
+        else if (type.equals(Packet.DOTS)) {          // "<dots> <pellets>": Pac-Man
+            World.setDots(data.trim());
+        }
         else if (type.equals(Packet.MODE)) {          // "MENU <in lobby> <game on>", "SOLO" or "MULTI"
             World.setMode(data.trim().split(" "));
         }
         else if (type.equals(Packet.ROSTER)) {        // "<player id>:<R|N|S>;..." or "NONE"
             World.setRoster(data.trim());
         }
-        else if (type.equals(Packet.VOTES)) {         // "<player id>:<world 1-6>;..." or "NONE"
+        else if (type.equals(Packet.VOTES)) {         // "<player id>:<world 1-8>;..." or "NONE"
             World.setVotes(data.trim());
         }
         else if (type.equals(Packet.HOT)) {

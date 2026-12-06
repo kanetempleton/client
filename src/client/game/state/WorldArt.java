@@ -1,6 +1,6 @@
 /*
     WorldArt.java
-    How the six worlds of THE FLOOR IS LAVA look, and what lives in them:
+    How the eight worlds of THE FLOOR IS LAVA look, and what lives in them:
     tiles, cars, snakes, aliens, volcano and burrow warnings, lasers, and the
     world picker. The same drawings as the browser client (web/game.js).
     Written by Kane Templeton, 2026
@@ -25,7 +25,8 @@ import java.util.List;
 public class WorldArt {
 
     static final int TILE = Game.TILE, MAP_Y = Game.MAP_Y;
-    static final Color[] SKY = {c(0x2f7d32), c(0xe8eef5), c(0xe2c27d), c(0x3b3330), c(0x9e9e9e), c(0x8d8d8d)};
+    static final Color[] SKY = {c(0x2f7d32), c(0xe8eef5), c(0xe2c27d), c(0x3b3330), c(0x9e9e9e), c(0x8d8d8d), c(0x000000), c(0x5b00c9)};
+    static final Color[] GHOSTS = {c(0xff0000), c(0xffb8ff), c(0x00ffff), c(0xffb852), c(0x7cff4f), c(0xc48bff)};
     static final Color[] CAR_COLORS = {c(0xe53935), c(0x1e88e5), c(0xfdd835), c(0x43a047), c(0xfb8c00), c(0x8e24aa), c(0xffffff), c(0x00acc1)};
 
     static Color c(int rgb) { return new Color(rgb); }
@@ -35,9 +36,11 @@ public class WorldArt {
 
     // ------------------------------------------------------------ tiles
 
-    /** one tile of world n (1 to 6), the way that world looks */
+    /** one tile of world n (1 to 8), the way that world looks */
     static void tile(Graphics2D g, int n, char t, int x, int y, int px, int py, long now) {
         int h = hash(x, y);
+        if (n == 7) { pacTile(g, t, x, y, px, py, now); return; }
+        if (n == 8) { chaosTile(g, t, x, y, px, py, now); return; }
         if (n == 1) {                                         // the meadow: as it was
             switch (t) {
                 case '#': g.setColor(c(0x5b5b5b)); g.fillRect(px, py, TILE, TILE); g.setColor(c(0x747474)); g.fillRect(px + 3, py + 3, TILE - 10, TILE - 12); break;
@@ -225,7 +228,117 @@ public class WorldArt {
 
     // ------------------------------------------------------------ creatures
 
-    static double speed(String kind) { return kind.equals("CAR") ? 4.2 : kind.equals("SNAKE") ? 2.8 : kind.equals("UFO") ? 2.8 : kind.equals("BOSS") ? 2.6 : kind.equals("MUGGER") ? 3.2 : 1.8; }
+    // ------------------------------------------------------------ Pac-Man and Chaos (2026-12)
+
+    static Color hsl(double hue, double sat, double light) {
+        float h = (float) (((hue % 360) + 360) % 360 / 360.0);
+        Color base = Color.getHSBColor(h, (float) sat, 1f);
+        double l = light;   // a simple HSL-ish: mix the pure colour toward black or white
+        int r = base.getRed(), gg = base.getGreen(), b = base.getBlue();
+        if (l < 0.5) { r *= l * 2; gg *= l * 2; b *= l * 2; }
+        else { r += (255 - r) * (l - 0.5) * 2; gg += (255 - gg) * (l - 0.5) * 2; b += (255 - b) * (l - 0.5) * 2; }
+        return new Color(Math.min(255, r), Math.min(255, gg), Math.min(255, b));
+    }
+
+    /** Pac-Man: black floor, blue maze walls, the ghost house's pink door, the dots and blinking power pellets */
+    static void pacTile(Graphics2D g, char t, int x, int y, int px, int py, long now) {
+        g.setColor(Color.black); g.fillRect(px, py, TILE, TILE);
+        if (t == '#') {
+            int cx = px + 16, cy = py + 16;
+            boolean any = false;
+            g.setColor(c(0x2121de)); g.setStroke(new BasicStroke(3, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            int[][] dirs = {{0, -1}, {0, 1}, {-1, 0}, {1, 0}};
+            for (int[] v : dirs) {
+                int nx = x + v[0], ny = y + v[1];
+                if (nx >= 0 && ny >= 0 && nx < World.width() && ny < World.height() && World.tile(nx, ny) == '#') {
+                    g.drawLine(cx, cy, cx + v[0] * 16, cy + v[1] * 16);
+                    any = true;
+                }
+            }
+            if (!any) g.drawLine(cx - 6, cy, cx + 6, cy);
+            g.setStroke(new BasicStroke(1));
+        } else if (t == '-') {
+            g.setColor(c(0xffb8de)); g.fillRect(px, py + 14, TILE, 4);
+        } else if (t == 'H') {
+            g.setColor(c(0x0a0a1a)); g.fillRect(px, py, TILE, TILE);
+        }
+        if (World.dot(x, y)) { g.setColor(c(0xffb8ae)); g.fillRect(px + 14, py + 14, 4, 4); }
+        if (World.pellet(x, y) && (now / 250) % 2 == 1) { g.setColor(c(0xffb8ae)); g.fillOval(px + 9, py + 9, 14, 14); }
+    }
+
+    /** Chaos: the floor breathes through every colour; the walls are writhing dark shapes edged in neon */
+    static void chaosTile(Graphics2D g, char t, int x, int y, int px, int py, long now) {
+        double hue = x * 23 + y * 37 + now / 9.0 + 40 * Math.sin(now / 900.0 + x * 0.4);
+        if (t == '#') {
+            g.setColor(hsl(hue + 180, 0.7, 0.09)); g.fillRect(px, py, TILE, TILE);
+            double r = 9 + 5 * Math.sin(now / 300.0 + x * 1.3 + y * 0.7);
+            Path2D blob = new Path2D.Double();
+            for (int i = 0; i <= 12; i++) {
+                double a = i / 12.0 * Math.PI * 2, rr = r + 3 * Math.sin(a * 3 + now / 160.0);
+                if (i == 0) blob.moveTo(px + 16 + Math.cos(a) * rr, py + 16 + Math.sin(a) * rr);
+                else blob.lineTo(px + 16 + Math.cos(a) * rr, py + 16 + Math.sin(a) * rr);
+            }
+            g.setColor(hsl(hue, 1, 0.6)); g.setStroke(new BasicStroke(2)); g.draw(blob); g.setStroke(new BasicStroke(1));
+            return;
+        }
+        g.setColor(hsl(hue, 0.85, (38 + 14 * Math.sin(now / 400.0 + (x + y) * 0.6)) / 100)); g.fillRect(px, py, TILE, TILE);
+        double wob = 4 * Math.sin(now / 250.0 + x * 0.9 - y * 0.5), rr = 6 + 4 * Math.sin(now / 200.0 + x);
+        g.setColor(hsl(hue + 120, 1, 0.75)); g.setStroke(new BasicStroke(1.5f));
+        g.draw(new Ellipse2D.Double(px + 16 + wob - rr, py + 16 - wob - rr, rr * 2, rr * 2));
+        g.setStroke(new BasicStroke(1));
+    }
+
+    /** Pac-Man: a player is a ghost in their own colour; blue and frightened (flashing white near the end) after a power pellet */
+    static void ghost(Graphics2D g, World.Player p, int px, int py, long now) {
+        long until = World.scaredUntil();
+        boolean scared = now < until, ending = scared && until - now < 2000 && (now / 200) % 2 == 1;
+        g.setColor(scared ? (ending ? Color.white : c(0x2121ff)) : GHOSTS[Math.abs(p.id) % GHOSTS.length]);
+        int cx = px + 16, top = py + 4;
+        boolean wave = (now / 150) % 2 == 1;
+        Path2D body = new Path2D.Double();
+        body.moveTo(cx - 11, top + 11);
+        body.append(new java.awt.geom.Arc2D.Double(cx - 11, top, 22, 22, 180, -180, java.awt.geom.Arc2D.OPEN), true);
+        body.lineTo(cx + 11, py + 28);
+        for (int i = 0; i < 4; i++) {
+            body.lineTo(cx + 11 - (i * 2 + 1) * 2.75, py + ((i % 2 == 1) == wave ? 24 : 28));
+            body.lineTo(cx + 11 - (i + 1) * 5.5, py + 28);
+        }
+        body.closePath();
+        g.fill(body);
+        if (scared) {
+            g.setColor(ending ? Color.red : c(0xffb8ae));
+            g.fillRect(cx - 5, top + 8, 3, 3); g.fillRect(cx + 2, top + 8, 3, 3);
+            for (int k = 0; k < 6; k++)
+                g.drawLine((int) (cx - 7 + k * 2.33), top + 16 + (k % 2 == 1 ? -2 : 0), (int) (cx - 7 + (k + 1) * 2.33), top + 16 + (k % 2 == 0 ? -2 : 0));
+        } else {
+            int vx = p.face.equals("E") ? 2 : p.face.equals("W") ? -2 : 0, vy = p.face.equals("S") ? 2 : p.face.equals("N") ? -2 : 0;
+            g.setColor(Color.white); g.fill(new Ellipse2D.Double(cx - 7.5, top + 5.5, 7, 9)); g.fill(new Ellipse2D.Double(cx + 0.5, top + 5.5, 7, 9));
+            g.setColor(c(0x2121de)); g.fillOval(cx - 6 + vx, top + 8 + vy, 4, 4); g.fillOval(cx + 2 + vx, top + 8 + vy, 4, 4);
+        }
+    }
+
+    /** Chaos: the whole screen breathes, and when your controls flip you're told, back to front */
+    static void chaosHud(Graphics2D g, long now) {
+        if (World.worldN() != 8)
+            return;
+        float pulse = (float) (0.08 + 0.06 * Math.sin(now / 350.0));
+        Color edge = hsl(now / 7.0 + 150, 1, 0.5);
+        java.awt.RadialGradientPaint paint = new java.awt.RadialGradientPaint(400f, (float) (MAP_Y + 224 + 60 * Math.sin(now / 700.0)), 520f,
+                new float[]{0f, 1f}, new Color[]{new Color(0, 0, 0, 0), new Color(edge.getRed(), edge.getGreen(), edge.getBlue(), (int) (pulse * 255))});
+        java.awt.Paint old = g.getPaint();
+        g.setPaint(paint); g.fillRect(0, MAP_Y, 800, Game.CHAT_Y - MAP_Y); g.setPaint(old);
+        if (now < World.invertUntil()) {
+            AffineTransform saved = g.getTransform();
+            double s = 1 + 0.08 * Math.sin(now / 60.0);
+            g.translate(400, MAP_Y + 40); g.scale(-s, s);        // the words are back to front too
+            g.setColor(new Color(0, 0, 0, 140)); g.fillRect(-250, -26, 500, 40);
+            g.setColor(hsl(now / 2.0, 1, 0.65));
+            centeredIn(g, "CONTROLS REVERSED", 0, 6, new Font(Font.DIALOG, Font.BOLD, 26), 480);
+            g.setTransform(saved);
+        }
+    }
+
+    static double speed(String kind) { return kind.equals("CAR") ? 4.2 : kind.equals("SNAKE") ? 2.8 : kind.equals("UFO") ? 2.8 : kind.equals("BOSS") ? 2.6 : kind.equals("MUGGER") ? 3.2 : kind.equals("PACMAN") ? 9 : kind.equals("ENTITY") ? 4.5 : 1.8; }
 
     static void npcs(Graphics2D g, double dt, long now) {
         for (World.Npc n : World.npcs()) {
@@ -279,6 +392,41 @@ public class WorldArt {
                     g.setColor(new Color(0, 0, 0, 180)); g.fillRect(-12, -24, 24, 5);
                     g.setColor(c(0x76ff03)); g.fillRect(-11, -23, (int) Math.round(22.0 * n.hp / n.max), 3);
                 }
+            } else if (n.kind.equals("PACMAN")) {             // Pac-Man: chomping, facing the way he's going
+                double mouth = 0.25 + 0.25 * Math.abs(Math.sin(now / 70.0));
+                g.rotate(ang);
+                g.setColor(c(0xffff00));
+                g.fill(new java.awt.geom.Arc2D.Double(-13, -13, 26, 26, mouth * 180, 360 - mouth * 360, java.awt.geom.Arc2D.PIE));
+                if (n.hp == 1) { g.setColor(c(0xff3c00, 0.5 + 0.5 * Math.sin(now / 60.0))); g.setStroke(new BasicStroke(2)); g.drawOval(-15, -15, 30, 30); g.setStroke(new BasicStroke(1)); }
+            } else if (n.kind.equals("ENTITY")) {             // an entity: a spinning, flickering many-pointed thing with one eye
+                java.awt.Composite oldC = g.getComposite();
+                g.setComposite(java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, (float) (0.55 + 0.45 * Math.abs(Math.sin(now / 130.0 + n.id)))));
+                AffineTransform spin = g.getTransform();
+                g.rotate(now / 400.0 + n.id);
+                for (int ring = 2; ring >= 0; ring--) {
+                    int pts = 5 + ring * 2;
+                    double R = 7 + ring * 5;
+                    Path2D star = new Path2D.Double();
+                    for (int k = 0; k <= pts * 2; k++) {
+                        double a = k * Math.PI / pts, rr = k % 2 == 1 ? R * 0.45 : R;
+                        if (k == 0) star.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); else star.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+                    }
+                    g.setColor(hsl(now / 5.0 + ring * 90 + n.id * 40, 1, 0.55 + ring * 0.05));
+                    g.fill(star);
+                }
+                g.setTransform(spin);
+                g.setColor(Color.white); g.fill(new Ellipse2D.Double(-5, -3.5, 10, 7));
+                g.setColor(Color.black); g.fill(new Ellipse2D.Double(Math.sin(now / 300.0) * 2 - 2, -2, 4, 4));
+                g.setComposite(oldC);
+            } else if (n.kind.equals("PORTAL")) {             // a portal: a swirl, cyan for one pair, magenta for the other
+                int col = n.shots == 1 ? 0xff40ff : 0x00e5ff;
+                for (int sp = 0; sp < 3; sp++) {
+                    double r = 13 - sp * 4, start = Math.toDegrees(now / (150.0 - sp * 30) + sp);
+                    g.setColor(c(col, 0.9 - sp * 0.25)); g.setStroke(new BasicStroke(2.5f));
+                    g.draw(new java.awt.geom.Arc2D.Double(-r, -r, r * 2, r * 2, -start, -252, java.awt.geom.Arc2D.OPEN));
+                }
+                g.setStroke(new BasicStroke(1));
+                g.setColor(c(col, 0.35)); g.fillOval(-5, -5, 10, 10);
             } else if (n.kind.equals("MUGGER")) {             // a mugger: dark hoodie, a knife out the way he's going
                 int flip = "W".equals(n.dir) ? -1 : 1;
                 double bob = Math.sin(now / 90.0 + n.id) * 1.2;
@@ -516,17 +664,17 @@ public class WorldArt {
 
     static final List<Rectangle> cards = new ArrayList<>();
 
-    /** alone between games: pick a world. Click a card, or press 1 to 6. */
+    /** alone between games: pick a world. Click a card, or press 1 to 8. */
     static void picker(Graphics2D g, long now) {
         int bx = 70, by = MAP_Y + 34, bw = 660, bh = 380;
         g.setColor(new Color(0, 0, 0, 210)); g.fillRect(bx, by, bw, bh);
         g.setColor(c(0xff5a1f)); g.setStroke(new BasicStroke(3)); g.drawRect(bx, by, bw, bh); g.setStroke(new BasicStroke(1));
         g.setColor(c(0xffd27a)); Game.centered(g, "Pick a world", by + 44, new Font(Font.DIALOG, Font.BOLD, 30));
-        g.setColor(c(0x9a9a9a)); Game.centered(g, "Click one, or press 1 to 6.", by + 72, new Font(Font.DIALOG, Font.PLAIN, 15));
+        g.setColor(c(0x9a9a9a)); Game.centered(g, "Click one, or press 1 to 8.", by + 72, new Font(Font.DIALOG, Font.PLAIN, 15));
         synchronized (cards) {
             cards.clear();
-            for (int i = 0; i < 6; i++) {
-                int cx = bx + 30 + (i % 3) * 205, cy = by + 96 + (i / 3) * 135, cw = 190, ch = 120;
+            for (int i = 0; i < 8; i++) {
+                int cx = bx + 24 + (i % 4) * 155, cy = by + 96 + (i / 4) * 135, cw = 146, ch = 120;
                 cards.add(new Rectangle(cx, cy, cw, ch));
                 g.setColor(SKY[i]); g.fillRect(cx, cy, cw, ch);
                 preview(g, i + 1, cx, cy, cw, now);
@@ -544,7 +692,7 @@ public class WorldArt {
         }
     }
 
-    /** the card under a click, 1 to 6, or 0 */
+    /** the card under a click, 1 to 8, or 0 */
     public static int cardAt(int x, int y) {
         synchronized (cards) {
             for (int i = 0; i < cards.size(); i++)
@@ -555,7 +703,7 @@ public class WorldArt {
     }
 
     static void preview(Graphics2D g, int n, int cx, int cy, int cw, long now) {
-        String sample = new String[]{"", "..~~=..#....", ".._T..__....", "..T.o.=.....", "..LV..#.....", "<<<<<<>>>>>>", "..O.#......."}[n];
+        String sample = new String[]{"", "..~~=..#....", ".._T..__....", "..T.o.=.....", "..LV..#.....", "<<<<<<>>>>>>", "..O.#.......", "#####.*..#.#", ".#..#.#..#.."}[n];
         Shape clip = g.getClip();
         g.clipRect(cx, cy, cw, 74);
         for (int i = 0; i < sample.length(); i++) {
@@ -563,6 +711,14 @@ public class WorldArt {
             int tx = cx + 4 + (i % 6) * 31, ty = cy + 4 + (i / 6) * 34;
             if (t == 'V') { g.setColor(SKY[3]); g.fillRect(tx, ty, TILE, TILE); volcano(g, -9, -9, tx, ty, now); }
             else tile(g, n, t, 100 + i, 100 + i / 6, tx, ty, now);
+        }
+        if (n == 7) {                                         // Pac-Man himself, a few dots, and a ghost
+            double mouth = 0.25 + 0.25 * Math.abs(Math.sin(now / 90.0));
+            g.setColor(c(0xffff00));
+            g.fill(new java.awt.geom.Arc2D.Double(cx + 26, cy + 26, 28, 28, mouth * 180, 360 - mouth * 360, java.awt.geom.Arc2D.PIE));
+            g.setColor(c(0xffb8ae));
+            for (int d = 0; d < 3; d++) g.fillRect(cx + 62 + d * 14, cy + 38, 4, 4);
+            ghost(g, new World.Player(0, "", 0, 0), cx + 100, cy + 22, now);
         }
         g.setClip(clip);
     }

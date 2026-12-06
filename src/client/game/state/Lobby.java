@@ -153,21 +153,21 @@ public class Lobby {
         }
     }
 
-    /** the vote for the next world: click a card to vote for it, again to take the vote back (or press 1 to 6) */
+    /** the vote for the next world: click a card to vote for it, again to take the vote back (or press 1 to 8) */
     private static void votes(Graphics2D g, int x0, int y0, int w, int h, boolean canVote) {
         Map<Integer, Character> roster = World.roster();
-        int[] count = new int[7];
+        int[] count = new int[9];
         int most = 0, mine = World.voteOf(World.me());
         for (Map.Entry<Integer, Integer> e : World.votes().entrySet()) {
             Character st = roster.get(e.getKey());
-            if (st != null && st != 'S' && e.getValue() >= 1 && e.getValue() <= 6)
+            if (st != null && st != 'S' && e.getValue() >= 1 && e.getValue() <= 8)
                 most = Math.max(most, ++count[e.getValue()]);
         }
         g.setColor(new Color(0xcfcfcf)); g.setFont(new Font(Font.DIALOG, Font.PLAIN, 13));
         g.drawString(!canVote ? "The players are voting for a world:" : mine > 0 ? "Your vote is in. Click it again to take it back."
-                : "Vote for a world: click one, or press 1 to 6.", x0, y0 + 12);
-        int gap = 8, cw = (w - 5 * gap) / 6, cy = y0 + 20, ch = h - 20;
-        for (int n = 1; n <= 6; n++) {
+                : "Vote for a world: click one, or press 1 to 8.", x0, y0 + 12);
+        int gap = 6, cw = (w - 7 * gap) / 8, cy = y0 + 20, ch = h - 20;
+        for (int n = 1; n <= 8; n++) {
             int cx = x0 + (n - 1) * (cw + gap);
             boolean mineHere = mine == n, lead = most > 0 && count[n] == most;
             g.setColor(WorldArt.SKY[n - 1]); g.fillRect(cx, cy, cw, ch);
@@ -188,7 +188,7 @@ public class Lobby {
         }
     }
 
-    /** a key 1 to 6 in the multiplayer lobby: vote for that world, or take the vote back */
+    /** a key 1 to 8 in the multiplayer lobby: vote for that world, or take the vote back */
     public static void voteKey(int n) {
         Main.serverClient.outputHandler.sendMessage(Packet.PICK, "" + (World.voteOf(World.me()) == n ? 0 : n));
     }

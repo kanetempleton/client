@@ -21,8 +21,9 @@ public class World {
         public String name;
         public int x, y;
         public double dx, dy;
+        public String face = "S";   // the way they last moved: where a Pac-Man ghost looks
 
-        Player(int id, String name, int x, int y) {
+        public Player(int id, String name, int x, int y) {
             this.id = id;
             this.name = name;
             this.x = x;
@@ -49,8 +50,8 @@ public class World {
     private static String deathCause = "LAVA";
 
     // the six worlds and what lives in them (the server's Worlds.java and Hazards.java)
-    public static final String[] WORLD_NAMES = {"Meadow", "Winter", "Desert", "Volcano", "City", "Moon"};
-    public static final String[] WORLD_BLURBS = {"Just the floor.", "Ice: you slide.", "Snakes. Thirst: drink!", "Eruptions, lava rivers.", "Cars, muggers.", "Slow. Aliens, UFOs, blasters."};
+    public static final String[] WORLD_NAMES = {"Meadow", "Winter", "Desert", "Volcano", "City", "Moon", "Pac-Man", "Chaos"};
+    public static final String[] WORLD_BLURBS = {"Just the floor.", "Ice: you slide.", "Snakes. Thirst: drink!", "Eruptions, lava rivers.", "Cars, muggers.", "Slow. Aliens, UFOs, blasters.", "You're the ghost.", "Good luck."};
     private static int worldN = 1;
     private static long stepMs = 110;
 
@@ -99,7 +100,7 @@ public class World {
     private static int menuLobby;
     private static boolean menuRunning;
     private static final java.util.LinkedHashMap<Integer, Character> roster = new java.util.LinkedHashMap<>();   // R ready, N not, S spectating
-    private static final java.util.HashMap<Integer, Integer> votes = new java.util.HashMap<>();   // player id -> the world (1 to 6) they voted for
+    private static final java.util.HashMap<Integer, Integer> votes = new java.util.HashMap<>();   // player id -> the world (1 to 8) they voted for
 
     /** "MENU <in the lobby> <1 if a game is on>", "SOLO" or "MULTI": whichever it is, the old world is gone */
     public static synchronized void setMode(String[] m) {
@@ -162,6 +163,9 @@ public class World {
         worldN = n;
         stepMs = step;
         water = 100;
+        dots.clear();
+        pellets.clear();
+        scaredUntil = invertUntil = 0;
         npcs.clear();
         effects.clear();
         beams.clear();
@@ -192,6 +196,10 @@ public class World {
         try {
             if (n.kind.equals("BLASTER") && m.length > 5)
                 n.shots = Integer.parseInt(m[5]);
+            if (n.kind.equals("PACMAN") && m.length > 5)
+                n.hp = Integer.parseInt(m[5]);           // 1: he's hunting
+            if (n.kind.equals("PORTAL") && m.length > 5)
+                n.shots = Integer.parseInt(m[5]);        // which pair it's in
             if ((n.kind.equals("BOSS") || n.kind.equals("ALIEN")) && m.length > 6) {
                 n.hp = Integer.parseInt(m[5]);
                 n.max = Math.max(1, Integer.parseInt(m[6]));
@@ -207,6 +215,27 @@ public class World {
     private static String facing = "S";   // the way you last walked: the server aims your blaster that way
 
     public static synchronized void setAmmo(int n) { ammo = n; }
+
+    // ------------------------------------------------------------ Pac-Man and Chaos (2026-12)
+
+    private static final java.util.Set<String> dots = new java.util.HashSet<>(), pellets = new java.util.HashSet<>();
+    private static long scaredUntil, invertUntil;
+
+    /** "<dots> <pellets>", each x,y;... or NONE */
+    public static synchronized void setDots(String line) {
+        String[] w = line.split(" ");
+        dots.clear();
+        pellets.clear();
+        if (!w[0].equals("NONE"))
+            dots.addAll(java.util.Arrays.asList(w[0].split(";")));
+        if (w.length > 1 && !w[1].equals("NONE"))
+            pellets.addAll(java.util.Arrays.asList(w[1].split(";")));
+    }
+
+    public static synchronized boolean dot(int x, int y) { return dots.contains(x + "," + y); }
+    public static synchronized boolean pellet(int x, int y) { return pellets.contains(x + "," + y); }
+    public static synchronized long scaredUntil() { return scaredUntil; }
+    public static synchronized long invertUntil() { return invertUntil; }
 
     // ------------------------------------------------------------ the desert's thirst, and the records (2026-12)
 
@@ -259,6 +288,18 @@ public class World {
             }
             case "FREE":
                 beams.remove(Integer.parseInt(m[1]));
+                return;
+            case "SCARED": {   // <ms>: the ghosts are blue (0: not any more)
+                long ms = Long.parseLong(m[1]);
+                scaredUntil = ms > 0 ? t0 + ms : 0;
+                return;
+            }
+            case "INVERT":     // <ms>: Chaos reversed everyone's controls
+                invertUntil = t0 + Long.parseLong(m[1]);
+                return;
+            case "EAT":        // <x> <y>: Pac-Man ate the dot there
+                dots.remove(m[1] + "," + m[2]);
+                pellets.remove(m[1] + "," + m[2]);
                 return;
             default:
         }
@@ -422,6 +463,8 @@ public class World {
         if (p == null)
             players.put(id, new Player(id, name, x, y));
         else {
+            if (x != p.x || y != p.y)
+                p.face = Math.abs(x - p.x) > Math.abs(y - p.y) ? (x > p.x ? "E" : "W") : (y > p.y ? "S" : "N");
             p.x = x;
             p.y = y;
         }

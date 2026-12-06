@@ -81,15 +81,18 @@ web/                       the browser port: index.html, game.js, buttons/
 - **The game screen** draws the world: the map, every player, and chat. Arrow keys walk, Enter chats.
 - **The Floor Is Lava:** a title screen, a status bar, bubbling and lava tiles, dead players and spectators as
   ghosts, and the results, with a congratulations banner and confetti when you set the world record.
-- **Six worlds** (`game/state/WorldArt.java`): snow and ice, sand, cacti and snake burrows, ash, lava rivers and
+- **Eight worlds** (`game/state/WorldArt.java`): snow and ice, sand, cacti and snake burrows, ash, lava rivers and
   volcanoes (eruption lava crusts over, then hardens into stone), a city with buildings, two-lane one-way roads
   and cars and muggers, and the moon with craters, the Earth in the sky, aliens (with health bars once they're
   hit), UFOs and the Overlord. In the desert a water meter at the bottom left shows how thirsty you are, and
-  flashes when you need to drink. The world picker and the voting cards show each world's record and who holds it.
+  flashes when you need to drink. The world picker and the voting cards show each world's record and who holds it. In Pac-Man everyone is a ghost
+  in their own colour (blue and flashing when Pac-Man has a power pellet), in an arcade maze with its dots and
+  power pellets; Chaos never stops shifting colour, its walls writhe, entities spin and flicker, portals swirl,
+  and when your controls flip you're told, back to front.
   Volcanoes shake and smoke before they erupt, burrows rattle before a snake comes out, and an alien's aim shows
   as a dashed red line before its laser fires. On the moon, Space fires a blaster you've picked up (a FIRE button on
   a phone), and when a UFO's beam has you, the same key (or an ESCAPE button) is what you mash to break free. Playing alone, you pick the world from a screen of six cards
-  (click one, or press 1 to 6).
+  (click one, or press 1 to 8).
 - **Single player or multiplayer** (`game/state/Lobby.java`): after logging in, a menu with the two. The
   multiplayer lobby lists who's there and who's ready, with Ready and Spectate buttons; the game starts when
   everyone playing is ready. A Menu button (or Esc) goes back to the menu.

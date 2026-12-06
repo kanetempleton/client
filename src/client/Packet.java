@@ -46,6 +46,7 @@ public class Packet {
     public static final String AMMO = "AMMO";       // the moon: your blaster's shots
     public static final String WATER = "WATER";     // the desert: how much water you have left, 0 to 100
     public static final String RECORDS = "RECORDS"; // every world's records and who holds them
+    public static final String DOTS = "DOTS";       // Pac-Man: the dots and power pellets left
     
     private String packetType,packetData;
     private int packetID;

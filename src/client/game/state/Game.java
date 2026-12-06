@@ -7,7 +7,7 @@
     2026: it draws the world the server sends (game/World.java): the map, every
     player on it, and chat. Arrow keys walk, Enter starts and sends a chat line.
     And it is THE FLOOR IS LAVA: bubbling tiles, lava, ghosts, and the results,
-    in six worlds (WorldArt.java draws them).
+    in eight worlds (WorldArt.java draws them).
  */
 package client.game.state;
 
@@ -123,11 +123,22 @@ public class Game extends ClientState {
             int px = (int) Math.round(p.dx * TILE), py = MAP_Y + (int) Math.round(p.dy * TILE);
             boolean ghost = showing && !World.isAlive(p.id) || World.rosterOf(p.id) == 'S';
             g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, ghost ? 0.35f : 1f));
-            if (Assets.alien != null)
-                g.drawImage(Assets.alien, px, py, TILE, TILE, null);
+            if (World.worldN() == 7)
+                WorldArt.ghost(g2, p, px, py, now);
             else {
-                g.setColor(Color.blue);
-                g.fillRect(px + 6, py + 6, 20, 20);
+                if (World.worldN() == 8) {                    // Chaos: a halo that never settles on a colour
+                    g.setColor(Color.getHSBColor((float) (((now / 4.0 + p.dx * 40) % 360) / 360), 1f, 1f));
+                    g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, ghost ? 0.15f : 0.45f));
+                    int r = (int) (17 + 3 * Math.sin(now / 120.0));
+                    g.fillOval(px + 16 - r, py + 16 - r, r * 2, r * 2);
+                    g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, ghost ? 0.35f : 1f));
+                }
+                if (Assets.alien != null)
+                    g.drawImage(Assets.alien, px, py, TILE, TILE, null);
+                else {
+                    g.setColor(Color.blue);
+                    g.fillRect(px + 6, py + 6, 20, 20);
+                }
             }
             int w = g.getFontMetrics().stringWidth(p.name);
             g.setColor(Color.black);
@@ -141,6 +152,7 @@ public class Game extends ClientState {
             WorldArt.skies(g2, now);   // the moon: UFOs and their beams, shots, your blaster
             WorldArt.moonHud(g2, now);
             WorldArt.waterHud(g2, now);
+            WorldArt.chaosHud(g2, now);
         }
 
         // you fell in
@@ -200,6 +212,8 @@ public class Game extends ClientState {
             case "SLAM": return "FLATTENED BY THE OVERLORD";
             case "THIRST": return "YOU DIED OF THIRST";
             case "MUGGER": return "STABBED BY A MUGGER";
+            case "PACMAN": return "CAUGHT BY PAC-MAN";
+            case "ENTITY": return "TAKEN BY AN ENTITY";
             default: return "YOU FELL IN THE LAVA";
         }
     }
@@ -340,11 +354,11 @@ public class Game extends ClientState {
                     Main.serverClient.outputHandler.sendMessage(Packet.MODE, "MENU");
                 return;
             default:
-                if (code >= KeyEvent.VK_1 && code <= KeyEvent.VK_6 && World.phase().equals("PICK")) {
+                if (code >= KeyEvent.VK_1 && code <= KeyEvent.VK_8 && World.phase().equals("PICK")) {
                     Main.serverClient.outputHandler.sendMessage(Packet.PICK, "" + (code - KeyEvent.VK_0));
                     return;
                 }
-                if (code >= KeyEvent.VK_1 && code <= KeyEvent.VK_6 && World.mode().equals("MULTI")
+                if (code >= KeyEvent.VK_1 && code <= KeyEvent.VK_8 && World.mode().equals("MULTI")
                         && (World.phase().equals("WAIT") || World.phase().equals("LOBBY"))
                         && World.rosterOf(World.me()) != ' ' && World.rosterOf(World.me()) != 'S') {
                     Lobby.voteKey(code - KeyEvent.VK_0);

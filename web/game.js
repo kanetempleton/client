@@ -10,7 +10,7 @@
     where <data> starts with the id the server assigned this client. The login
     screen is taken from Login.java and ButtonHandler.java. The world (a shared
     map, walking, chat) was added in 2026, to both clients; see the server's
-    game/World.java for its packets. The six worlds, the guest login and
+    game/World.java for its packets. The eight worlds, the guest login and
     everything in game/Hazards.java came with THE FLOOR IS LAVA, also 2026.
 */
 (function () {
@@ -159,6 +159,7 @@
             var x = parseInt(w[2], 10), y = parseInt(w[3], 10);
             var p = players[w[0]];
             if (!p) p = players[w[0]] = { name: w[1], dx: x, dy: y };
+            if (x !== p.x || y !== p.y) p.face = Math.abs(x - p.x) > Math.abs(y - p.y) ? (x > p.x ? 'E' : 'W') : (y > p.y ? 'S' : 'N');
             p.x = x; p.y = y;
         } else if (type === 'LEAVE') {
             delete players[w[0]];
@@ -185,7 +186,7 @@
                 var f = e.split(',');
                 records[f[0]] = { solo: parseInt(f[1], 10) || 0, holder: f[2], multi: parseInt(f[3], 10) || 0, holders: (f[4] || '-').split('/').join(' & ') };
             });
-        } else if (type === 'WORLD' || type === 'NPC' || type === 'FX' || type === 'HOT') {
+        } else if (type === 'WORLD' || type === 'NPC' || type === 'FX' || type === 'HOT' || type === 'DOTS') {
             hazardPacket(type, w);
         } else if (type === 'DCONNECT') {
             if (ws) ws.close();
@@ -214,14 +215,16 @@
         return s;
     }
 
-    // ---- the six worlds (2026): how each one looks, and what lives in it ----
+    // ---- the eight worlds (2026): how each one looks, and what lives in it ----
     var WORLDS = [
         { name: 'Meadow', blurb: 'Just the floor.', sky: '#2f7d32' },
         { name: 'Winter', blurb: 'Ice: you slide.', sky: '#e8eef5' },
         { name: 'Desert', blurb: 'Snakes. Thirst: drink!', sky: '#e2c27d' },
         { name: 'Volcano', blurb: 'Eruptions, lava rivers.', sky: '#3b3330' },
         { name: 'City', blurb: 'Cars, muggers.', sky: '#9e9e9e' },
-        { name: 'Moon', blurb: 'Slow. Aliens, UFOs, blasters.', sky: '#8d8d8d' }
+        { name: 'Moon', blurb: 'Slow. Aliens, UFOs, blasters.', sky: '#8d8d8d' },
+        { name: 'Pac-Man', blurb: "You're the ghost.", sky: '#000000' },
+        { name: 'Chaos', blurb: 'Good luck.', sky: '#5b00c9' }
     ];
     var worldN = 1, stepMs = 110;
     var npcs = {};                          // npc id -> {kind, x, y, dir, dx, dy}
@@ -237,7 +240,11 @@
     var CAR_COLORS = ['#e53935', '#1e88e5', '#fdd835', '#43a047', '#fb8c00', '#8e24aa', '#ffffff', '#00acc1'];
     var CAUSES = { CAR: 'CRUSHED BY A CAR', LAVA: 'YOU FELL IN THE LAVA', RIVER: 'YOU FELL IN THE LAVA', ERUPTION: 'CAUGHT IN THE ERUPTION', SNAKE: 'BITTEN BY A SNAKE', ALIEN: 'SLICED BY AN ALIEN', LASER: 'ZAPPED BY A LASER',
                    CRATER: 'YOU FELL INTO A CRATER', UFO: 'ABDUCTED BY A UFO', BOSS: 'TORN APART BY THE OVERLORD', SLAM: 'FLATTENED BY THE OVERLORD',
-                   THIRST: 'YOU DIED OF THIRST', MUGGER: 'STABBED BY A MUGGER' };
+                   THIRST: 'YOU DIED OF THIRST', MUGGER: 'STABBED BY A MUGGER', PACMAN: 'CAUGHT BY PAC-MAN', ENTITY: 'TAKEN BY AN ENTITY' };
+    var dotSet = {}, pelletSet = {};        // Pac-Man: "x,y" -> true
+    var scaredUntil = 0, scaredFor = 0;     // Pac-Man: the ghosts are blue until then
+    var invertUntil = 0;                    // Chaos: your controls are reversed until then
+    var GHOST_COLORS = ['#ff0000', '#ffb8ff', '#00ffff', '#ffb852', '#7cff4f', '#c48bff'];
     var myWater = 100;                      // the desert: 0 to 100
     var records = {};                       // world number -> {solo, holder, multi, holders}
 
@@ -247,6 +254,7 @@
             worldN = parseInt(w[0], 10) || 1; stepMs = parseInt(w[2], 10) || 110;
             npcs = {}; rumbles = []; rattles = []; aims = []; zaps = []; hotSet = {}; stoneSet = {}; hotSince = {};
             beams = {}; shots = []; blasts = []; slams = []; booms = []; myWater = 100;
+            dotSet = {}; pelletSet = {}; scaredUntil = 0; invertUntil = 0;
         } else if (type === 'NPC') {
             if (w[1] === 'GONE') { delete npcs[w[0]]; return; }
             var x = parseInt(w[2], 10), y = parseInt(w[3], 10), n = npcs[w[0]];
@@ -254,6 +262,8 @@
             n.x = x; n.y = y; n.dir = w[4];
             if (n.kind === 'BLASTER') n.shots = parseInt(w[5], 10) || 0;
             if (n.kind === 'BOSS' || n.kind === 'ALIEN') { n.hp = parseInt(w[5], 10) || 0; n.max = parseInt(w[6], 10) || 1; }
+            if (n.kind === 'PACMAN') n.hunting = w[5] === '1';
+            if (n.kind === 'PORTAL') n.pair = parseInt(w[5], 10) || 0;
         } else if (type === 'FX') {
             var fx = { x: parseInt(w[1], 10), y: parseInt(w[2], 10), at: now };
             if (w[0] === 'RUMBLE') {
@@ -271,12 +281,66 @@
             else if (w[0] === 'BEAM') { beams[w[1]] = { ufo: w[2], until: now + parseInt(w[3], 10), need: parseInt(w[4], 10) || 50, count: 0 }; fireButtons(); }
             else if (w[0] === 'MASH') { if (beams[w[1]]) beams[w[1]].count = parseInt(w[2], 10); }
             else if (w[0] === 'FREE') { delete beams[w[1]]; fireButtons(); }
+            else if (w[0] === 'EAT') { delete dotSet[w[1] + ',' + w[2]]; delete pelletSet[w[1] + ',' + w[2]]; }
+            else if (w[0] === 'SCARED') { var ms = parseInt(w[1], 10) || 0; scaredUntil = ms ? now + ms : 0; scaredFor = ms; }
+            else if (w[0] === 'INVERT') { invertUntil = now + (parseInt(w[1], 10) || 0); }
+        } else if (type === 'DOTS') {             // "<dots> <pellets>", each x,y;... or NONE
+            dotSet = w[0] === 'NONE' ? {} : tileSet(w[0]);
+            pelletSet = !w[1] || w[1] === 'NONE' ? {} : tileSet(w[1]);
         } else if (type === 'HOT') {
             hotSet = w[0] === 'NONE' ? {} : tileSet(w[0]);
             stoneSet = !w[1] || w[1] === 'NONE' ? {} : tileSet(w[1]);
             Object.keys(hotSet).forEach(function (k) { if (!hotSince[k]) hotSince[k] = now; });
             Object.keys(hotSince).forEach(function (k) { if (!hotSet[k]) delete hotSince[k]; });
         }
+    }
+
+    // Pac-Man: black floor, the maze's walls as blue double outlines, the ghost house's pink door
+    function drawPacTile(t, x, y, px, py, now) {
+        g.fillStyle = '#000'; g.fillRect(px, py, TILE, TILE);
+        if (t === '#') {
+            var wall = function (a, b) { return tileAt(a, b) === '#' || a < 0 || b < 0 || a >= mapW || b >= mapH; };
+            g.strokeStyle = '#2121de'; g.lineWidth = 3; g.lineCap = 'round';
+            var cx = px + 16, cy = py + 16, any = false;
+            g.beginPath();
+            [[0, -1], [0, 1], [-1, 0], [1, 0]].forEach(function (v) {
+                if (wall(x + v[0], y + v[1]) && x + v[0] >= 0 && y + v[1] >= 0 && x + v[0] < mapW && y + v[1] < mapH) { g.moveTo(cx, cy); g.lineTo(cx + v[0] * 16, cy + v[1] * 16); any = true; }
+            });
+            if (!any) { g.moveTo(cx - 6, cy); g.lineTo(cx + 6, cy); }
+            g.stroke();
+            g.strokeStyle = '#000'; g.lineWidth = 1; g.stroke();    // a thin dark core: the double line of the arcade maze
+            g.lineCap = 'butt';
+        } else if (t === '-') {
+            g.fillStyle = '#ffb8de'; g.fillRect(px, py + 14, TILE, 4);
+        } else if (t === 'H') {
+            g.fillStyle = '#0a0a1a'; g.fillRect(px, py, TILE, TILE);
+        }
+        var key = x + ',' + y;
+        if (dotSet[key]) { g.fillStyle = '#ffb8ae'; g.fillRect(px + 14, py + 14, 4, 4); }
+        if (pelletSet[key] && Math.floor(now / 250) % 2) { g.fillStyle = '#ffb8ae'; g.beginPath(); g.arc(px + 16, py + 16, 7, 0, Math.PI * 2); g.fill(); }
+    }
+
+    // Chaos: nothing holds still. The floor breathes through every colour; the walls are writhing dark shapes edged in neon
+    function drawChaosTile(t, x, y, px, py, now) {
+        var hue = (x * 23 + y * 37 + now / 9 + 40 * Math.sin(now / 900 + x * 0.4)) % 360;
+        if (t === '#') {
+            g.fillStyle = 'hsl(' + ((hue + 180) % 360) + ', 70%, 9%)'; g.fillRect(px, py, TILE, TILE);
+            var r = 9 + 5 * Math.sin(now / 300 + x * 1.3 + y * 0.7);
+            g.strokeStyle = 'hsl(' + hue + ', 100%, 60%)'; g.lineWidth = 2;
+            g.beginPath();
+            for (var i = 0; i <= 12; i++) {
+                var a = i / 12 * Math.PI * 2, rr = r + 3 * Math.sin(a * 3 + now / 160);
+                if (i === 0) g.moveTo(px + 16 + Math.cos(a) * rr, py + 16 + Math.sin(a) * rr);
+                else g.lineTo(px + 16 + Math.cos(a) * rr, py + 16 + Math.sin(a) * rr);
+            }
+            g.stroke();
+            return;
+        }
+        var light = 38 + 14 * Math.sin(now / 400 + (x + y) * 0.6);
+        g.fillStyle = 'hsl(' + hue + ', 85%, ' + light + '%)'; g.fillRect(px, py, TILE, TILE);
+        var wob = 4 * Math.sin(now / 250 + x * 0.9 - y * 0.5);
+        g.strokeStyle = 'hsla(' + ((hue + 120) % 360) + ', 100%, 75%, 0.55)'; g.lineWidth = 1.5;
+        g.beginPath(); g.arc(px + 16 + wob, py + 16 - wob, 6 + 4 * Math.sin(now / 200 + x), 0, Math.PI * 2); g.stroke();
     }
 
     function tileAt(x, y) { return x < 0 || y < 0 || x >= mapW || y >= mapH ? '#' : map.charAt(y * mapW + x); }
@@ -293,6 +357,8 @@
             else if (t === '.' && (x * 7 + y * 13) % 5 === 0) { g.fillStyle = '#3d9140'; g.fillRect(px + 12, py + 14, 3, 6); }
             return;
         }
+        if (W === 7) { drawPacTile(t, x, y, px, py, now); return; }
+        if (W === 8) { drawChaosTile(t, x, y, px, py, now); return; }
         var ground = { 2: '#e8eef5', 3: '#e2c27d', 4: '#3b3330', 5: '#a3a3a3', 6: '#8d8d8d' }[W];
         g.fillStyle = ground;
         g.fillRect(px, py, TILE, TILE);
@@ -425,7 +491,7 @@
         g.fillStyle = '#43a047'; g.beginPath(); g.arc(366, 26, 6, 0, Math.PI * 2); g.fill(); g.beginPath(); g.arc(378, 35, 4, 0, Math.PI * 2); g.fill();
     }
 
-    function npcSpeed(kind) { return kind === 'CAR' ? 4.2 : kind === 'SNAKE' ? 2.8 : kind === 'UFO' ? 2.8 : kind === 'BOSS' ? 2.6 : kind === 'MUGGER' ? 3.2 : 1.8; }
+    function npcSpeed(kind) { return kind === 'CAR' ? 4.2 : kind === 'SNAKE' ? 2.8 : kind === 'UFO' ? 2.8 : kind === 'BOSS' ? 2.6 : kind === 'MUGGER' ? 3.2 : kind === 'PACMAN' ? 9 : kind === 'ENTITY' ? 4.5 : 1.8; }
 
     function drawNpcs(dt, now) {
         Object.keys(npcs).forEach(function (id) {
@@ -473,6 +539,32 @@
                     g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(-12, -24, 24, 5);
                     g.fillStyle = '#76ff03'; g.fillRect(-11, -23, 22 * n.hp / n.max, 3);
                 }
+            } else if (n.kind === 'PACMAN') {              // Pac-Man: chomping, facing the way he's going
+                var mouth = 0.25 + 0.25 * Math.abs(Math.sin(now / 70));
+                g.rotate(ang);
+                g.fillStyle = '#ffff00'; g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 13, mouth * Math.PI, (2 - mouth) * Math.PI); g.closePath(); g.fill();
+                if (n.hunting) { g.strokeStyle = 'rgba(255, 60, 0, ' + (0.5 + 0.5 * Math.sin(now / 60)) + ')'; g.lineWidth = 2; g.beginPath(); g.arc(0, 0, 15, 0, Math.PI * 2); g.stroke(); }
+            } else if (n.kind === 'ENTITY') {              // an entity: a spinning, flickering many-pointed thing with one eye
+                g.globalAlpha = 0.55 + 0.45 * Math.abs(Math.sin(now / 130 + n.id));
+                g.rotate(now / 400 + n.id);
+                for (var ring = 2; ring >= 0; ring--) {
+                    var pts = 5 + ring * 2, R = 7 + ring * 5;
+                    g.fillStyle = 'hsl(' + ((now / 5 + ring * 90 + n.id * 40) % 360) + ', 100%, ' + (55 + ring * 5) + '%)';
+                    g.beginPath();
+                    for (var k = 0; k <= pts * 2; k++) { var a = k * Math.PI / pts, rr = k % 2 ? R * 0.45 : R; g[k ? 'lineTo' : 'moveTo'](Math.cos(a) * rr, Math.sin(a) * rr); }
+                    g.fill();
+                }
+                g.rotate(-(now / 400 + n.id));
+                g.fillStyle = '#fff'; g.beginPath(); g.ellipse(0, 0, 5, 3.5, 0, 0, Math.PI * 2); g.fill();
+                g.fillStyle = '#000'; g.beginPath(); g.arc(Math.sin(now / 300) * 2, 0, 2, 0, Math.PI * 2); g.fill();
+                g.globalAlpha = 1;
+            } else if (n.kind === 'PORTAL') {              // a portal: a swirl, cyan for one pair, magenta for the other
+                var col = n.pair ? '255, 64, 255' : '0, 229, 255';
+                for (var sp = 0; sp < 3; sp++) {
+                    g.strokeStyle = 'rgba(' + col + ', ' + (0.9 - sp * 0.25) + ')'; g.lineWidth = 2.5;
+                    g.beginPath(); g.arc(0, 0, 13 - sp * 4, now / (150 - sp * 30) + sp, now / (150 - sp * 30) + sp + Math.PI * 1.4); g.stroke();
+                }
+                g.fillStyle = 'rgba(' + col + ', 0.35)'; g.beginPath(); g.arc(0, 0, 5, 0, Math.PI * 2); g.fill();
             } else if (n.kind === 'MUGGER') {              // a mugger: dark hoodie, a knife out the way he's going
                 var flip = n.dir === 'W' ? -1 : 1, bob = Math.sin(now / 90 + n.id) * 1.2;
                 g.fillStyle = 'rgba(0,0,0,0.3)'; g.beginPath(); g.ellipse(0, 13, 9, 3, 0, 0, Math.PI * 2); g.fill();
@@ -681,10 +773,10 @@
         g.textAlign = 'center'; g.fillStyle = '#ffd27a';
         fitText('Pick a world', 400, by + 44, touch ? 36 : 30, 600, 'bold');
         g.fillStyle = '#9a9a9a';
-        fitText(touch ? 'Tap one to play it.' : 'Click one, or press 1 to 6.', 400, by + 72, touch ? 20 : 15, 600);
+        fitText(touch ? 'Tap one to play it.' : 'Click one, or press 1 to 8.', 400, by + 72, touch ? 20 : 15, 600);
         pickCards = [];
-        for (var i = 0; i < 6; i++) {
-            var cx = bx + 30 + (i % 3) * 205, cy = by + 96 + Math.floor(i / 3) * 135, cw = 190, ch = 120;
+        for (var i = 0; i < 8; i++) {
+            var cx = bx + 24 + (i % 4) * 155, cy = by + 96 + Math.floor(i / 4) * 135, cw = 146, ch = 120;
             pickCards.push({ x: cx, y: cy, w: cw, h: ch, n: i + 1 });
             var sel = worldN === i + 1;
             g.fillStyle = WORLDS[i].sky; g.fillRect(cx, cy, cw, ch);
@@ -705,13 +797,19 @@
     // a little picture of each world for its card
     function drawPreview(n, cx, cy, cw, now) {
         var saveW = worldN; worldN = n;
-        var sample = { 1: '..~~=..#', 2: '.._T..__', 3: '..T.o.=.', 4: '..LV..#.', 5: '<<<<<<>>>>>>', 6: '..O.#...' }[n];
+        var sample = { 1: '..~~=..#', 2: '.._T..__', 3: '..T.o.=.', 4: '..LV..#.', 5: '<<<<<<>>>>>>', 6: '..O.#...', 7: '#####.*..#.#', 8: '.#..#.#..#..' }[n];
         g.save(); g.beginPath(); g.rect(cx, cy, cw, 74); g.clip();
         for (var i = 0; i < sample.length; i++) {
             var t = sample.charAt(i), tx = cx + 4 + (i % 6) * 31, ty = cy + 4 + Math.floor(i / 6) * 34;
             drawTile(t, 100 + i, 100, tx, ty, now);
         }
         for (i = sample.length; i < 12; i++) drawTile('.', 100 + i, 101, cx + 4 + (i % 6) * 31, cy + 4 + Math.floor(i / 6) * 34, now);
+        if (n === 7) {                                    // Pac-Man himself, and a ghost
+            var mouth = 0.25 + 0.25 * Math.abs(Math.sin(now / 90));
+            g.fillStyle = '#ffff00'; g.beginPath(); g.moveTo(cx + 40, cy + 40); g.arc(cx + 40, cy + 40, 14, mouth * Math.PI, (2 - mouth) * Math.PI); g.closePath(); g.fill();
+            for (var d = 0; d < 3; d++) { g.fillStyle = '#ffb8ae'; g.fillRect(cx + 62 + d * 14, cy + 38, 4, 4); }
+            drawGhost('0', cx + 100, cy + 22, now);
+        }
         g.restore();
         worldN = saveW;
     }
@@ -728,7 +826,7 @@
     // ---- single player, multiplayer, and the lobby (2026) ----
     var mode = 'MENU', menuInfo = { lobby: 0, running: false };
     var roster = {};                        // player id -> 'R' ready, 'N' not yet, 'S' spectating
-    var votes = {};                         // player id -> the world (1 to 6) they voted for
+    var votes = {};                         // player id -> the world (1 to 8) they voted for
     var hits = [];                          // clickable things drawn this frame: {x, y, w, h, act}
 
     function modePacket(w) {
@@ -769,7 +867,7 @@
         g.fillText('THE FLOOR IS LAVA', 400, 130);
         g.textAlign = 'left';
         var cards = [
-            { t: 'Single player', d: 'Pick one of six worlds and go for its record.', act: function () { send('MODE', 'SOLO'); }, c: '#ff9800' },
+            { t: 'Single player', d: 'Pick one of eight worlds and go for its record.', act: function () { send('MODE', 'SOLO'); }, c: '#ff9800' },
             { t: 'Multiplayer', d: menuInfo.running ? 'A game is on: you\'ll watch it, then play the next one.' : (menuInfo.lobby ? menuInfo.lobby + (menuInfo.lobby === 1 ? ' player' : ' players') + ' in the lobby.' : 'Nobody in the lobby yet. Go in and wait.'), act: function () { send('MODE', 'MULTI'); }, c: '#ff5a1f' }
         ];
         cards.forEach(function (c, i) {
@@ -833,18 +931,18 @@
         if (mine === 'S') fitText('You\'re watching the next game.', bx + 16, y0 + h / 2 + 5, touch ? 17 : 13, 200);
     }
 
-    // six cards for the vote. Click one to vote for it, again to take the vote back.
+    // eight cards for the vote. Click one to vote for it, again to take the vote back.
     function myVote() { return votes[me] || 0; }
     function vote(n) { send('PICK', '' + (myVote() === n ? 0 : n)); }
     function drawVotes(x0, y0, w, h, canVote, now) {
-        var count = [0, 0, 0, 0, 0, 0, 0], most = 0, cast = 0;
+        var count = [0, 0, 0, 0, 0, 0, 0, 0, 0], most = 0, cast = 0;
         Object.keys(votes).forEach(function (id) { if (roster[id] && roster[id] !== 'S') { count[votes[id]]++; cast++; } });
-        for (var n = 1; n <= 6; n++) most = Math.max(most, count[n]);
+        for (var n = 1; n <= 8; n++) most = Math.max(most, count[n]);
         g.fillStyle = '#cfcfcf';
         fitText(!canVote ? 'The players are voting for a world:' : myVote() ? 'Your vote is in. Click it again to take it back.'
-            : touch ? 'Vote for a world: tap one.' : 'Vote for a world: click one, or press 1 to 6.', x0, y0 + 12, touch ? 17 : 13, w);
-        var gap = 8, cw = (w - 5 * gap) / 6, cy = y0 + 20, ch = h - 20;
-        for (n = 1; n <= 6; n++) {
+            : touch ? 'Vote for a world: tap one.' : 'Vote for a world: click one, or press 1 to 8.', x0, y0 + 12, touch ? 17 : 13, w);
+        var gap = 6, cw = (w - 7 * gap) / 8, cy = y0 + 20, ch = h - 20;
+        for (n = 1; n <= 8; n++) {
             var cx = x0 + (n - 1) * (cw + gap), mineHere = myVote() === n, lead = most > 0 && count[n] === most;
             g.fillStyle = WORLDS[n - 1].sky; g.fillRect(cx, cy, cw, ch);
             g.fillStyle = 'rgba(0,0,0,0.66)'; g.fillRect(cx, cy, cw, ch);
@@ -977,8 +1075,15 @@
             glide(p, dt, Math.max(4.4, 1000 / stepMs) * 1.1 + (worldN === 2 ? 3 : 0));
             var px = p.dx * TILE, py = MAP_Y + p.dy * TILE;
             g.globalAlpha = (inGame() || lava.phase === 'OVER') && !aliveMap[id] || roster[id] === 'S' ? 0.35 : 1;
-            if (alien.naturalWidth) g.drawImage(alien, px, py, TILE, TILE);
-            else { g.fillStyle = '#4060ff'; g.fillRect(px + 6, py + 6, 20, 20); }
+            if (worldN === 7) drawGhost(id, px, py, now);
+            else {
+                if (worldN === 8) {                       // Chaos: a halo that never settles on a colour
+                    g.fillStyle = 'hsla(' + ((now / 4 + p.dx * 40) % 360) + ', 100%, 60%, 0.45)';
+                    g.beginPath(); g.arc(px + 16, py + 16, 17 + 3 * Math.sin(now / 120), 0, Math.PI * 2); g.fill();
+                }
+                if (alien.naturalWidth) g.drawImage(alien, px, py, TILE, TILE);
+                else { g.fillStyle = '#4060ff'; g.fillRect(px + 6, py + 6, 20, 20); }
+            }
             g.fillStyle = 'rgba(0,0,0,0.75)';
             g.fillText(p.name, px + TILE / 2 + 1, py - 2);
             g.fillStyle = id === me ? 'white' : '#ffe27a';
@@ -986,7 +1091,7 @@
             g.globalAlpha = 1;
         });
         g.textAlign = 'left';
-        if (map) { drawSkies(now); drawMoonHud(now); drawWaterHud(now); }
+        if (map) { drawSkies(now); drawMoonHud(now); drawWaterHud(now); drawChaosHud(now); }
 
         // you fell in
         if (diedAt && now - diedAt < 2200 && !(over && lava.phase === 'OVER')) {
@@ -1004,6 +1109,50 @@
         if (mode === 'MULTI' && (lava.phase === 'WAIT' || lava.phase === 'LOBBY' || lava.phase === 'IDLE')) drawLobby(now);
         drawChat();
         drawMenuButton();
+    }
+
+    // Pac-Man: a player is a ghost in their own colour; when Pac-Man has eaten a power pellet, a frightened blue ghost,
+    // flashing white near the end
+    function drawGhost(id, px, py, now) {
+        var scared = now < scaredUntil, ending = scared && scaredUntil - now < 2000 && Math.floor(now / 200) % 2;
+        var body = scared ? (ending ? '#ffffff' : '#2121ff') : GHOST_COLORS[(parseInt(id, 10) || 0) % GHOST_COLORS.length];
+        var cx = px + 16, top = py + 4, wave = Math.floor(now / 150) % 2;
+        g.fillStyle = body;
+        g.beginPath();
+        g.arc(cx, top + 11, 11, Math.PI, 0);
+        g.lineTo(cx + 11, py + 28);
+        for (var i = 0; i < 4; i++) g.lineTo(cx + 11 - (i * 2 + 1) * 2.75, py + (i % 2 === wave ? 24 : 28)), g.lineTo(cx + 11 - (i + 1) * 5.5, py + 28);
+        g.closePath(); g.fill();
+        if (scared) {                                     // a wobbly mouth and two little eyes
+            g.fillStyle = ending ? '#ff0000' : '#ffb8ae';
+            g.fillRect(cx - 5, top + 8, 3, 3); g.fillRect(cx + 2, top + 8, 3, 3);
+            g.strokeStyle = g.fillStyle; g.lineWidth = 1.5; g.beginPath();
+            for (var k = 0; k <= 6; k++) g[k ? 'lineTo' : 'moveTo'](cx - 7 + k * 2.33, top + 16 + (k % 2 ? -2 : 0));
+            g.stroke();
+        } else {
+            var d = players[id] && players[id].face || 'S', v = { N: [0, -2], S: [0, 2], E: [2, 0], W: [-2, 0] }[d] || [0, 0];
+            g.fillStyle = '#fff'; g.beginPath(); g.ellipse(cx - 4, top + 10, 3.5, 4.5, 0, 0, Math.PI * 2); g.ellipse(cx + 4, top + 10, 3.5, 4.5, 0, 0, Math.PI * 2); g.fill();
+            g.fillStyle = '#2121de'; g.beginPath(); g.arc(cx - 4 + v[0], top + 10 + v[1], 2, 0, Math.PI * 2); g.arc(cx + 4 + v[0], top + 10 + v[1], 2, 0, Math.PI * 2); g.fill();
+        }
+    }
+
+    // Chaos: the whole screen breathes, and when your controls flip you're told, loudly
+    function drawChaosHud(now) {
+        if (worldN !== 8 || !map) return;
+        var pulse = 0.08 + 0.06 * Math.sin(now / 350);
+        var grad = g.createRadialGradient(400, MAP_Y + 224 + 60 * Math.sin(now / 700), 30, 400, MAP_Y + 224, 520);
+        grad.addColorStop(0, 'hsla(' + (now / 7 % 360) + ', 100%, 60%, 0)');
+        grad.addColorStop(1, 'hsla(' + ((now / 7 + 150) % 360) + ', 100%, 50%, ' + pulse + ')');
+        g.fillStyle = grad; g.fillRect(0, MAP_Y, 800, CHAT_Y - MAP_Y);
+        if (now < invertUntil) {
+            g.textAlign = 'center';
+            var s = 1 + 0.08 * Math.sin(now / 60);
+            g.save(); g.translate(400, MAP_Y + 40); g.scale(-s, s);         // the words are back to front too
+            g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(-250, -26, 500, 40);
+            g.fillStyle = 'hsl(' + (now / 2 % 360) + ', 100%, 65%)';
+            fitText('CONTROLS REVERSED', 0, 6, touch ? 30 : 26, 480, 'bold');
+            g.restore(); g.textAlign = 'left';
+        }
     }
 
     function drawChat() {
@@ -1348,8 +1497,8 @@
             if (key === 'Enter') { startChat(); e.preventDefault(); return; }
             if (key === ' ') { action(e.repeat); e.preventDefault(); return; }
             if (key === 'Escape' && mode !== 'MENU') { send('MODE', 'MENU'); e.preventDefault(); return; }
-            if (lava.phase === 'PICK' && /^[1-6]$/.test(key)) { send('PICK', key); e.preventDefault(); return; }
-            if (mode === 'MULTI' && (lava.phase === 'WAIT' || lava.phase === 'LOBBY') && roster[me] && roster[me] !== 'S' && /^[1-6]$/.test(key)) { vote(parseInt(key, 10)); e.preventDefault(); return; }
+            if (lava.phase === 'PICK' && /^[1-8]$/.test(key)) { send('PICK', key); e.preventDefault(); return; }
+            if (mode === 'MULTI' && (lava.phase === 'WAIT' || lava.phase === 'LOBBY') && roster[me] && roster[me] !== 'S' && /^[1-8]$/.test(key)) { vote(parseInt(key, 10)); e.preventDefault(); return; }
             var dir = DIRS[key.toLowerCase()];
             if (dir) {
                 e.preventDefault();
