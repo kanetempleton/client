@@ -240,7 +240,9 @@
     var CAR_COLORS = ['#e53935', '#1e88e5', '#fdd835', '#43a047', '#fb8c00', '#8e24aa', '#ffffff', '#00acc1'];
     var CAUSES = { CAR: 'CRUSHED BY A CAR', LAVA: 'YOU FELL IN THE LAVA', RIVER: 'YOU FELL IN THE LAVA', ERUPTION: 'CAUGHT IN THE ERUPTION', SNAKE: 'BITTEN BY A SNAKE', ALIEN: 'SLICED BY AN ALIEN', LASER: 'ZAPPED BY A LASER',
                    CRATER: 'YOU FELL INTO A CRATER', UFO: 'ABDUCTED BY A UFO', BOSS: 'TORN APART BY THE OVERLORD', SLAM: 'FLATTENED BY THE OVERLORD',
-                   THIRST: 'YOU DIED OF THIRST', MUGGER: 'STABBED BY A MUGGER', PACMAN: 'CAUGHT BY PAC-MAN', ENTITY: 'TAKEN BY AN ENTITY' };
+                   THIRST: 'YOU DIED OF THIRST', MUGGER: 'STABBED BY A MUGGER', PACMAN: 'CAUGHT BY PAC-MAN', ENTITY: 'TAKEN BY AN ENTITY',
+                   DOPPEL: 'YOU MET YOUR DOPPELGANGER' };
+    var drips = [], mirrorUntil = 0, waveUntil = 0, waveDir = 'E', slowed = {};   // Chaos's other tricks
     var dotSet = {}, pelletSet = {};        // Pac-Man: "x,y" -> true
     var scaredUntil = 0, scaredFor = 0;     // Pac-Man: the ghosts are blue until then
     var invertUntil = 0;                    // Chaos: your controls are reversed until then
@@ -255,6 +257,7 @@
             npcs = {}; rumbles = []; rattles = []; aims = []; zaps = []; hotSet = {}; stoneSet = {}; hotSince = {};
             beams = {}; shots = []; blasts = []; slams = []; booms = []; myWater = 100;
             dotSet = {}; pelletSet = {}; scaredUntil = 0; invertUntil = 0;
+            drips = []; mirrorUntil = 0; waveUntil = 0; slowed = {};
         } else if (type === 'NPC') {
             if (w[1] === 'GONE') { delete npcs[w[0]]; return; }
             var x = parseInt(w[2], 10), y = parseInt(w[3], 10), n = npcs[w[0]];
@@ -264,6 +267,7 @@
             if (n.kind === 'BOSS' || n.kind === 'ALIEN') { n.hp = parseInt(w[5], 10) || 0; n.max = parseInt(w[6], 10) || 1; }
             if (n.kind === 'PACMAN') n.hunting = w[5] === '1';
             if (n.kind === 'PORTAL') n.pair = parseInt(w[5], 10) || 0;
+            if (n.kind === 'DOPPEL') n.name = w[5] || '???';
         } else if (type === 'FX') {
             var fx = { x: parseInt(w[1], 10), y: parseInt(w[2], 10), at: now };
             if (w[0] === 'RUMBLE') {
@@ -284,6 +288,10 @@
             else if (w[0] === 'EAT') { delete dotSet[w[1] + ',' + w[2]]; delete pelletSet[w[1] + ',' + w[2]]; }
             else if (w[0] === 'SCARED') { var ms = parseInt(w[1], 10) || 0; scaredUntil = ms ? now + ms : 0; scaredFor = ms; }
             else if (w[0] === 'INVERT') { invertUntil = now + (parseInt(w[1], 10) || 0); }
+            else if (w[0] === 'WAVE') { waveDir = w[1]; waveUntil = now + 1400; }
+            else if (w[0] === 'DRIP') { drips.push({ x: parseInt(w[1], 10), y: parseInt(w[2], 10), at: now, until: now + (parseInt(w[3], 10) || 1000) }); }
+            else if (w[0] === 'MIRROR') { mirrorUntil = now + (parseInt(w[1], 10) || 0); }
+            else if (w[0] === 'SLOW') { slowed[w[1]] = now + (parseInt(w[2], 10) || 0); }
         } else if (type === 'DOTS') {             // "<dots> <pellets>", each x,y;... or NONE
             dotSet = w[0] === 'NONE' ? {} : tileSet(w[0]);
             pelletSet = !w[1] || w[1] === 'NONE' ? {} : tileSet(w[1]);
@@ -491,7 +499,7 @@
         g.fillStyle = '#43a047'; g.beginPath(); g.arc(366, 26, 6, 0, Math.PI * 2); g.fill(); g.beginPath(); g.arc(378, 35, 4, 0, Math.PI * 2); g.fill();
     }
 
-    function npcSpeed(kind) { return kind === 'CAR' ? 4.2 : kind === 'SNAKE' ? 2.8 : kind === 'UFO' ? 2.8 : kind === 'BOSS' ? 2.6 : kind === 'MUGGER' ? 3.2 : kind === 'PACMAN' ? 9 : kind === 'ENTITY' ? 4.5 : 1.8; }
+    function npcSpeed(kind) { return kind === 'CAR' ? 4.2 : kind === 'SNAKE' ? 2.8 : kind === 'UFO' ? 2.8 : kind === 'BOSS' ? 2.6 : kind === 'MUGGER' ? 3.2 : kind === 'PACMAN' ? 9 : kind === 'ENTITY' ? 4.5 : kind === 'DOPPEL' ? 4 : 1.8; }
 
     function drawNpcs(dt, now) {
         Object.keys(npcs).forEach(function (id) {
@@ -558,6 +566,15 @@
                 g.fillStyle = '#fff'; g.beginPath(); g.ellipse(0, 0, 5, 3.5, 0, 0, Math.PI * 2); g.fill();
                 g.fillStyle = '#000'; g.beginPath(); g.arc(Math.sin(now / 300) * 2, 0, 2, 0, Math.PI * 2); g.fill();
                 g.globalAlpha = 1;
+            } else if (n.kind === 'DOPPEL') {              // a doppelganger: a player, nearly. Its colours don't quite line up.
+                var jit = Math.sin(now / 37 + n.id) * 2;
+                g.globalAlpha = 0.5; g.fillStyle = '#ff00ff'; g.fillRect(-16 + jit, -16, TILE, TILE);
+                g.globalAlpha = 1;
+                if (alien.naturalWidth) g.drawImage(alien, -16 - jit / 2, -16, TILE, TILE);
+                g.globalAlpha = 0.35; g.fillStyle = '#00ffff'; g.fillRect(-16 - jit, -16, TILE, TILE); g.globalAlpha = 1;
+                g.font = (touch ? 17 : 11) + 'px Dialog, Arial, sans-serif'; g.textAlign = 'center';
+                g.fillStyle = 'rgba(0,0,0,0.75)'; g.fillText(n.name, 1, -18);
+                g.fillStyle = '#ffe27a'; g.fillText(n.name, 0, -19); g.textAlign = 'left';
             } else if (n.kind === 'PORTAL') {              // a portal: a swirl, cyan for one pair, magenta for the other
                 var col = n.pair ? '255, 64, 255' : '0, 229, 255';
                 for (var sp = 0; sp < 3; sp++) {
@@ -1036,7 +1053,9 @@
         if (mine) fitText(mine.name + '  (' + mine.x + ', ' + mine.y + ')', 685, touch ? 53 : 47, touch ? 20 : 13, 300);
         g.textAlign = 'left';
 
-        // map
+        // map (in Chaos, sometimes mirrored, players and all)
+        var mirrored = worldN === 8 && now < mirrorUntil;
+        if (mirrored) { g.save(); g.translate(800, 0); g.scale(-1, 1); }
         if (map) {
             for (var y = 0; y < mapH; y++) {
                 for (var x = 0; x < mapW; x++) {
@@ -1091,6 +1110,8 @@
             g.globalAlpha = 1;
         });
         g.textAlign = 'left';
+        if (map && worldN === 8) drawDrips(now);
+        if (mirrored) g.restore();
         if (map) { drawSkies(now); drawMoonHud(now); drawWaterHud(now); drawChaosHud(now); }
 
         // you fell in
@@ -1136,6 +1157,17 @@
         }
     }
 
+    // Chaos: lava raining down. A shadow grows where it'll land, and the drop falls into it.
+    function drawDrips(now) {
+        drips = drips.filter(function (d) { return d.until > now - 300; });
+        drips.forEach(function (d) {
+            var k = Math.min(1, (now - d.at) / Math.max(1, d.until - d.at)), cx = d.x * TILE + 16, cy = MAP_Y + d.y * TILE + 16;
+            g.fillStyle = 'rgba(0, 0, 0, ' + (0.2 + 0.4 * k) + ')'; g.beginPath(); g.ellipse(cx, cy + 6, 4 + 10 * k, 2 + 5 * k, 0, 0, Math.PI * 2); g.fill();
+            g.strokeStyle = 'rgba(255, 80, 0, ' + (0.5 + 0.5 * Math.sin(now / 50)) + ')'; g.lineWidth = 2; g.strokeRect(cx - 15, cy - 15, 30, 30);
+            if (k < 1) { g.fillStyle = '#ff6d00'; g.beginPath(); g.arc(cx, cy - (1 - k) * 90, 6, 0, Math.PI * 2); g.fill(); g.fillStyle = '#ffd600'; g.beginPath(); g.arc(cx - 2, cy - (1 - k) * 90 - 2, 2.5, 0, Math.PI * 2); g.fill(); }
+        });
+    }
+
     // Chaos: the whole screen breathes, and when your controls flip you're told, loudly
     function drawChaosHud(now) {
         if (worldN !== 8 || !map) return;
@@ -1144,6 +1176,19 @@
         grad.addColorStop(0, 'hsla(' + (now / 7 % 360) + ', 100%, 60%, 0)');
         grad.addColorStop(1, 'hsla(' + ((now / 7 + 150) % 360) + ', 100%, 50%, ' + pulse + ')');
         g.fillStyle = grad; g.fillRect(0, MAP_Y, 800, CHAT_Y - MAP_Y);
+        if (now < waveUntil) {                            // a wave of reality: arrows the way it's pushing
+            var v = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] }[waveDir] || [1, 0], t = (now / 6) % 80;
+            g.strokeStyle = 'hsla(' + (now / 3 % 360) + ', 100%, 70%, 0.7)'; g.lineWidth = 4;
+            for (var i = 0; i < 6; i++) for (var j = 0; j < 4; j++) {
+                var ax = 60 + i * 140 + v[0] * t, ay = MAP_Y + 50 + j * 110 + v[1] * t;
+                g.beginPath(); g.moveTo(ax - v[0] * 18 - v[1] * 12, ay - v[1] * 18 - v[0] * 12); g.lineTo(ax, ay); g.lineTo(ax - v[0] * 18 + v[1] * 12, ay - v[1] * 18 + v[0] * 12); g.stroke();
+            }
+        }
+        if (slowed[me] > now) {                           // time drags for you: the screen goes syrupy
+            g.fillStyle = 'rgba(120, 80, 255, ' + (0.12 + 0.06 * Math.sin(now / 300)) + ')'; g.fillRect(0, MAP_Y, 800, CHAT_Y - MAP_Y);
+            g.textAlign = 'center'; g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(250, CHAT_Y - 52, 300, 34);
+            g.fillStyle = '#d1c4ff'; fitText('T I M E   D R A G S', 400, CHAT_Y - 28, touch ? 24 : 20, 290, 'bold'); g.textAlign = 'left';
+        }
         if (now < invertUntil) {
             g.textAlign = 'center';
             var s = 1 + 0.08 * Math.sin(now / 60);

@@ -62,6 +62,7 @@ public class World {
         public int x, y;
         public double dx, dy;
         public int shots, hp, max = 1;   // a blaster's shots; an alien's or the Overlord's health
+        public String name = "";         // a doppelganger's (borrowed) name
 
         Npc(int id, String kind, int x, int y) {
             this.id = id;
@@ -165,7 +166,9 @@ public class World {
         water = 100;
         dots.clear();
         pellets.clear();
-        scaredUntil = invertUntil = 0;
+        scaredUntil = invertUntil = mirrorUntil = waveUntil = 0;
+        drips.clear();
+        slowed.clear();
         npcs.clear();
         effects.clear();
         beams.clear();
@@ -200,6 +203,8 @@ public class World {
                 n.hp = Integer.parseInt(m[5]);           // 1: he's hunting
             if (n.kind.equals("PORTAL") && m.length > 5)
                 n.shots = Integer.parseInt(m[5]);        // which pair it's in
+            if (n.kind.equals("DOPPEL") && m.length > 5)
+                n.name = m[5];                           // whose doppelganger it is
             if ((n.kind.equals("BOSS") || n.kind.equals("ALIEN")) && m.length > 6) {
                 n.hp = Integer.parseInt(m[5]);
                 n.max = Math.max(1, Integer.parseInt(m[6]));
@@ -219,7 +224,20 @@ public class World {
     // ------------------------------------------------------------ Pac-Man and Chaos (2026-12)
 
     private static final java.util.Set<String> dots = new java.util.HashSet<>(), pellets = new java.util.HashSet<>();
-    private static long scaredUntil, invertUntil;
+    private static long scaredUntil, invertUntil, mirrorUntil, waveUntil;
+    private static String waveDir = "E";
+    private static final List<long[]> drips = new ArrayList<>();                 // {x, y, from, lands at}
+    private static final HashMap<Integer, Long> slowed = new HashMap<>();       // player id -> until
+
+    public static synchronized long mirrorUntil() { return mirrorUntil; }
+    public static synchronized long waveUntil() { return waveUntil; }
+    public static synchronized String waveDir() { return waveDir; }
+    public static synchronized long slowUntil(int player) { Long t = slowed.get(player); return t == null ? 0 : t; }
+    public static synchronized List<long[]> drips() {
+        long now = System.currentTimeMillis();
+        drips.removeIf(d -> d[3] < now - 300);
+        return new ArrayList<>(drips);
+    }
 
     /** "<dots> <pellets>", each x,y;... or NONE */
     public static synchronized void setDots(String line) {
@@ -296,6 +314,19 @@ public class World {
             }
             case "INVERT":     // <ms>: Chaos reversed everyone's controls
                 invertUntil = t0 + Long.parseLong(m[1]);
+                return;
+            case "WAVE":       // <dir>: a wave of reality shoves everyone that way
+                waveDir = m[1];
+                waveUntil = t0 + 1400;
+                return;
+            case "DRIP":       // <x> <y> <ms>: lava lands there in ms
+                drips.add(new long[]{Long.parseLong(m[1]), Long.parseLong(m[2]), t0, t0 + Long.parseLong(m[3])});
+                return;
+            case "MIRROR":     // <ms>: the world is drawn mirrored
+                mirrorUntil = t0 + Long.parseLong(m[1]);
+                return;
+            case "SLOW":       // <player id> <ms>: time drags for them
+                slowed.put(Integer.parseInt(m[1]), t0 + Long.parseLong(m[2]));
                 return;
             case "EAT":        // <x> <y>: Pac-Man ate the dot there
                 dots.remove(m[1] + "," + m[2]);

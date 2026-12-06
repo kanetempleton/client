@@ -85,7 +85,10 @@ public class Game extends ClientState {
             g.drawString(me, 685 - g.getFontMetrics().stringWidth(me), 47);
         }
 
-        // map
+        // map (in Chaos, sometimes mirrored, players and all)
+        java.awt.geom.AffineTransform unmirrored = ((Graphics2D) g).getTransform();
+        boolean mirrored = wn == 8 && now < World.mirrorUntil();
+        if (mirrored) { ((Graphics2D) g).translate(800, 0); ((Graphics2D) g).scale(-1, 1); }
         if (World.hasMap()) {
             for (int y = 0; y < World.height(); y++) {
                 for (int x = 0; x < World.width(); x++) {
@@ -148,6 +151,9 @@ public class Game extends ClientState {
             g2.setComposite(AlphaComposite.SrcOver);
         }
 
+        if (World.hasMap() && wn == 8)
+            WorldArt.drips(g2, now);
+        g2.setTransform(unmirrored);
         if (World.hasMap()) {
             WorldArt.skies(g2, now);   // the moon: UFOs and their beams, shots, your blaster
             WorldArt.moonHud(g2, now);
@@ -214,6 +220,7 @@ public class Game extends ClientState {
             case "MUGGER": return "STABBED BY A MUGGER";
             case "PACMAN": return "CAUGHT BY PAC-MAN";
             case "ENTITY": return "TAKEN BY AN ENTITY";
+            case "DOPPEL": return "YOU MET YOUR DOPPELGANGER";
             default: return "YOU FELL IN THE LAVA";
         }
     }

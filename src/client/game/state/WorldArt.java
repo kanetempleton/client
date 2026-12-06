@@ -8,6 +8,7 @@
 package client.game.state;
 
 import client.game.World;
+import client.game.gfx.Assets;
 
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -317,6 +318,22 @@ public class WorldArt {
         }
     }
 
+    /** Chaos: lava raining down. A shadow grows where it'll land, and the drop falls into it. */
+    static void drips(Graphics2D g, long now) {
+        for (long[] d : World.drips()) {
+            double k = Math.min(1, (now - d[2]) / (double) Math.max(1, d[3] - d[2]));
+            int cx = (int) d[0] * TILE + 16, cy = MAP_Y + (int) d[1] * TILE + 16;
+            g.setColor(new Color(0, 0, 0, (int) (255 * (0.2 + 0.4 * k))));
+            g.fill(new Ellipse2D.Double(cx - 4 - 10 * k, cy + 6 - 2 - 5 * k, 8 + 20 * k, 4 + 10 * k));
+            g.setColor(c(0xff5000, 0.5 + 0.5 * Math.sin(now / 50.0))); g.setStroke(new BasicStroke(2)); g.drawRect(cx - 15, cy - 15, 30, 30); g.setStroke(new BasicStroke(1));
+            if (k < 1) {
+                int fy = (int) (cy - (1 - k) * 90);
+                g.setColor(c(0xff6d00)); g.fillOval(cx - 6, fy - 6, 12, 12);
+                g.setColor(c(0xffd600)); g.fillOval(cx - 4, fy - 4, 5, 5);
+            }
+        }
+    }
+
     /** Chaos: the whole screen breathes, and when your controls flip you're told, back to front */
     static void chaosHud(Graphics2D g, long now) {
         if (World.worldN() != 8)
@@ -327,6 +344,24 @@ public class WorldArt {
                 new float[]{0f, 1f}, new Color[]{new Color(0, 0, 0, 0), new Color(edge.getRed(), edge.getGreen(), edge.getBlue(), (int) (pulse * 255))});
         java.awt.Paint old = g.getPaint();
         g.setPaint(paint); g.fillRect(0, MAP_Y, 800, Game.CHAT_Y - MAP_Y); g.setPaint(old);
+        if (now < World.waveUntil()) {                       // a wave of reality: arrows the way it's pushing
+            String d = World.waveDir();
+            int vx = d.equals("E") ? 1 : d.equals("W") ? -1 : 0, vy = d.equals("S") ? 1 : d.equals("N") ? -1 : 0;
+            double t = (now / 6.0) % 80;
+            g.setColor(hsl(now / 3.0, 1, 0.7)); g.setStroke(new BasicStroke(4));
+            for (int i = 0; i < 6; i++)
+                for (int j = 0; j < 4; j++) {
+                    int ax = (int) (60 + i * 140 + vx * t), ay = (int) (MAP_Y + 50 + j * 110 + vy * t);
+                    g.drawLine(ax - vx * 18 - vy * 12, ay - vy * 18 - vx * 12, ax, ay);
+                    g.drawLine(ax, ay, ax - vx * 18 + vy * 12, ay - vy * 18 + vx * 12);
+                }
+            g.setStroke(new BasicStroke(1));
+        }
+        if (World.slowUntil(World.me()) > now) {             // time drags for you
+            g.setColor(new Color(120, 80, 255, (int) (255 * (0.12 + 0.06 * Math.sin(now / 300.0))))); g.fillRect(0, MAP_Y, 800, Game.CHAT_Y - MAP_Y);
+            g.setColor(new Color(0, 0, 0, 140)); g.fillRect(250, Game.CHAT_Y - 52, 300, 34);
+            g.setColor(c(0xd1c4ff)); centeredIn(g, "T I M E   D R A G S", 400, Game.CHAT_Y - 28, new Font(Font.DIALOG, Font.BOLD, 20), 290);
+        }
         if (now < World.invertUntil()) {
             AffineTransform saved = g.getTransform();
             double s = 1 + 0.08 * Math.sin(now / 60.0);
@@ -338,7 +373,7 @@ public class WorldArt {
         }
     }
 
-    static double speed(String kind) { return kind.equals("CAR") ? 4.2 : kind.equals("SNAKE") ? 2.8 : kind.equals("UFO") ? 2.8 : kind.equals("BOSS") ? 2.6 : kind.equals("MUGGER") ? 3.2 : kind.equals("PACMAN") ? 9 : kind.equals("ENTITY") ? 4.5 : 1.8; }
+    static double speed(String kind) { return kind.equals("CAR") ? 4.2 : kind.equals("SNAKE") ? 2.8 : kind.equals("UFO") ? 2.8 : kind.equals("BOSS") ? 2.6 : kind.equals("MUGGER") ? 3.2 : kind.equals("PACMAN") ? 9 : kind.equals("ENTITY") ? 4.5 : kind.equals("DOPPEL") ? 4 : 1.8; }
 
     static void npcs(Graphics2D g, double dt, long now) {
         for (World.Npc n : World.npcs()) {
@@ -418,6 +453,15 @@ public class WorldArt {
                 g.setColor(Color.white); g.fill(new Ellipse2D.Double(-5, -3.5, 10, 7));
                 g.setColor(Color.black); g.fill(new Ellipse2D.Double(Math.sin(now / 300.0) * 2 - 2, -2, 4, 4));
                 g.setComposite(oldC);
+            } else if (n.kind.equals("DOPPEL")) {             // a doppelganger: a player, nearly. Its colours don't quite line up.
+                int jit = (int) (Math.sin(now / 37.0 + n.id) * 2);
+                g.setColor(c(0xff00ff, 0.5)); g.fillRect(-16 + jit, -16, TILE, TILE);
+                if (Assets.alien != null) g.drawImage(Assets.alien, -16 - jit / 2, -16, TILE, TILE, null);
+                g.setColor(c(0x00ffff, 0.35)); g.fillRect(-16 - jit, -16, TILE, TILE);
+                g.setFont(new Font(Font.DIALOG, Font.PLAIN, 11));
+                int w = g.getFontMetrics().stringWidth(n.name);
+                g.setColor(Color.black); g.drawString(n.name, -w / 2 + 1, -18);
+                g.setColor(c(0xffe27a)); g.drawString(n.name, -w / 2, -19);
             } else if (n.kind.equals("PORTAL")) {             // a portal: a swirl, cyan for one pair, magenta for the other
                 int col = n.shots == 1 ? 0xff40ff : 0x00e5ff;
                 for (int sp = 0; sp < 3; sp++) {

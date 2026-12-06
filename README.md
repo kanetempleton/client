@@ -88,7 +88,9 @@ web/                       the browser port: index.html, game.js, buttons/
   flashes when you need to drink. The world picker and the voting cards show each world's record and who holds it. In Pac-Man everyone is a ghost
   in their own colour (blue and flashing when Pac-Man has a power pellet), in an arcade maze with its dots and
   power pellets; Chaos never stops shifting colour, its walls writhe, entities spin and flicker, portals swirl,
-  and when your controls flip you're told, back to front.
+  and when your controls flip you're told, back to front. Then it gets worse: lava drops fall into growing
+  shadows, waves of arrows sweep the screen, the whole world (names and all) is drawn mirrored, the screen turns
+  syrupy when time drags for you, and doppelgangers in glitching colours wear the players' names.
   Volcanoes shake and smoke before they erupt, burrows rattle before a snake comes out, and an alien's aim shows
   as a dashed red line before its laser fires. On the moon, Space fires a blaster you've picked up (a FIRE button on
   a phone), and when a UFO's beam has you, the same key (or an ESCAPE button) is what you mash to break free. Playing alone, you pick the world from a screen of six cards
