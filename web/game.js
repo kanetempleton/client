@@ -464,6 +464,9 @@
     }
 
     // a ray gun: for blasters on the ground, and the one in your hand
+    // where the gun is held, from the middle of the player's tile: in a hand at its side, never between its legs
+    var GUN_HAND = { S: [13, 7], N: [-13, -3], E: [17, -1], W: [-17, -1] };
+
     function drawGun(x, y, dir, k) {
         g.save(); g.translate(x, y); g.rotate({ N: -Math.PI / 2, S: Math.PI / 2, E: 0, W: Math.PI }[dir] || 0); g.scale(k, k);
         g.fillStyle = '#455a64'; g.fillRect(-6, 1, 4, 7);                    // grip
@@ -567,7 +570,8 @@
         var mine = players[me];
         if (mine && myAmmo > 0 && aliveMap[me] && !beams[me]) {
             var v = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] }[myFacing];
-            drawGun(mine.dx * TILE + 16 + v[0] * 14, MAP_Y + mine.dy * TILE + 18 + v[1] * 12, myFacing, 0.9);
+            var hand = GUN_HAND[myFacing] || GUN_HAND.S;
+            drawGun(mine.dx * TILE + 16 + hand[0], MAP_Y + mine.dy * TILE + 16 + hand[1], myFacing, 0.9);
         }
     }
 

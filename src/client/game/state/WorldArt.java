@@ -418,8 +418,10 @@ public class WorldArt {
         World.Player mine = World.myPlayer();
         if (mine != null && World.ammo() > 0 && World.isAlive(World.me()) && World.beam(World.me()) == null) {
             String d = World.facing();
-            int vx = d.equals("E") ? 1 : d.equals("W") ? -1 : 0, vy = d.equals("S") ? 1 : d.equals("N") ? -1 : 0;
-            gun(g, mine.dx * TILE + 16 + vx * 14, MAP_Y + mine.dy * TILE + 18 + vy * 12, d, 0.9);
+            // held in a hand at its side, never between its legs
+            int hx = d.equals("E") ? 17 : d.equals("W") ? -17 : d.equals("N") ? -13 : 13;
+            int hy = d.equals("E") || d.equals("W") ? -1 : d.equals("N") ? -3 : 7;
+            gun(g, mine.dx * TILE + 16 + hx, MAP_Y + mine.dy * TILE + 16 + hy, d, 0.9);
         }
     }
 
